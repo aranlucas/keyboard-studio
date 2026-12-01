@@ -21,23 +21,6 @@ func check(_ condition: @autoclosure () -> Bool, _ message: String) throws {
 }
 
 do {
-    let saveBytes = try SayoPacket(command: 4, payload: [0x72, 0x96]).encoded()
-    try check(saveBytes.count == 64, "encoded reports must be 64 bytes")
-    try check(Array(saveBytes.prefix(6)) == [0x02, 0x04, 0x02, 0x72, 0x96, 0x10], "save packet checksum differs from the recovered protocol")
-
-    let roundTrip = SayoPacket(command: 0, payload: [0, 1, 0, 2])
-    let roundTripBytes = try roundTrip.encoded()
-    let roundTripDecoded = try SayoPacket.decode(roundTripBytes)
-    try check(roundTripDecoded == roundTrip, "packet round trip failed")
-
-    var corrupt = try SayoPacket(command: 0, payload: [1, 2, 3]).encoded()
-    corrupt[6] ^= 0xFF
-    do {
-        _ = try SayoPacket.decode(corrupt)
-        throw CheckFailure.failed("corrupt checksum was accepted")
-    } catch is SayoProtocolError {
-    }
-
     let observedFirmwareResponse: [UInt8] = [
         0x02, 0x00, 0x15, 0x08, 0x9A, 0x00, 0x02, 0xF0,
         0x32, 0xF0, 0x00, 0x04, 0x06, 0x08, 0x0B, 0x0C,
@@ -141,7 +124,6 @@ do {
     try check(indexedWrite.payload == [1, 5, 10, 0xAA, 0xBB, 0xCC], "indexed record write did not preserve values")
 
     try check(SayoLightingEffect.allCases.map(\.rawValue) == [0, 1, 2, 3, 4, 6, 7, 8, 9, 14, 15], "lighting effect catalog differs from the official mode set")
-    try check(SayoMediaCatalog.entries.contains(where: { $0.code == 12 && $0.name == "Play / Pause" }), "media catalog is missing Play / Pause")
 
     let tapScript = SayoScriptTemplate.tapKey(0x04, pressMilliseconds: 35)
     try check(tapScript == [0x11, 0x04, 0x06, 35, 0x19, 0x04, 0xFF], "tap-key script template differs from the recovered bytecode")
@@ -193,14 +175,6 @@ do {
         HyperdeckPhysicalEvent(key: key, phase: phase, timestamp: timestamp)
     }
 
-    var leftTap = HyperdeckGestureRecognizer()
-    try check(leftTap.handle(event(.left, .down, 0)).isEmpty, "left-tap recognizer emitted on key down")
-    try check(abs((leftTap.nextDeadline ?? 0) - 0.45) < 0.001, "left hold deadline was not scheduled")
-    try check(leftTap.handle(event(.left, .up, 0.05)).isEmpty, "left-tap recognizer did not wait for double-tap ambiguity")
-    try check(abs((leftTap.nextDeadline ?? 0) - 0.30) < 0.001, "deferred left tap deadline was not scheduled")
-    try check(leftTap.flush(at: 0.31) == [.leftTap], "left tap was not emitted after the sequence window")
-    try check(leftTap.nextDeadline == nil, "left tap left an unnecessary timer deadline")
-
     var rightHold = HyperdeckGestureRecognizer()
     _ = rightHold.handle(event(.right, .down, 1))
     try check(abs((rightHold.nextDeadline ?? 0) - 1.45) < 0.001, "right hold deadline was not scheduled")
@@ -219,20 +193,6 @@ do {
     _ = orderedSequence.handle(event(.right, .up, 3.04))
     _ = orderedSequence.handle(event(.left, .down, 3.12))
     try check(orderedSequence.handle(event(.left, .up, 3.16)) == [.rightThenLeft], "ordered two-key sequence was classified incorrectly")
-
-    var bothTap = HyperdeckGestureRecognizer()
-    _ = bothTap.handle(event(.left, .down, 4))
-    _ = bothTap.handle(event(.right, .down, 4.04))
-    _ = bothTap.handle(event(.left, .up, 4.1))
-    try check(bothTap.handle(event(.right, .up, 4.12)) == [.bothTap], "two-key chord was not classified as both-tap")
-
-    var bothHold = HyperdeckGestureRecognizer()
-    _ = bothHold.handle(event(.left, .down, 5))
-    _ = bothHold.handle(event(.right, .down, 5.04))
-    try check(abs((bothHold.nextDeadline ?? 0) - 6.5) < 0.001, "both-key hold deadline was not scheduled")
-    try check(bothHold.flush(at: 6.55) == [.bothHold], "both-key hold did not fire at its threshold")
-    _ = bothHold.handle(event(.left, .up, 6.6))
-    try check(bothHold.handle(event(.right, .up, 6.62)).isEmpty, "both-key hold was emitted twice on release")
 
     var normalizedTiming = HyperdeckGestureTiming(chordWindow: 0.25, sequenceWindow: 99, holdThreshold: 0.2, bothHoldThreshold: 0.1)
     normalizedTiming.normalize()

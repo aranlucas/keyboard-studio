@@ -1,9 +1,17 @@
 import Foundation
 
 public struct SayoLightingV2Configuration: Codable, Equatable, Sendable {
+    private static let headerLength = 3
+    private static let minimumValueCount = 9
+    static let maximumValueCount = SayoPacket.maximumPayloadLength - headerLength
+
     public var number: UInt8
     public var mode: UInt8
     public var values: [UInt8]
+
+    var hasValidValueCount: Bool {
+        (Self.minimumValueCount ... Self.maximumValueCount).contains(values.count)
+    }
 
     public init(number: UInt8, mode: UInt8, values: [UInt8]) {
         self.number = number
@@ -16,10 +24,14 @@ public struct SayoLightingV2Configuration: Codable, Equatable, Sendable {
     }
 
     static func decode(_ response: SayoPacket) throws -> Self {
-        guard response.payload.count >= 3 else {
+        guard response.payload.count >= headerLength else {
             throw SayoProtocolError.invalidPacket("Lighting v2 response is shorter than three bytes")
         }
-        return Self(number: response.payload[1], mode: response.payload[2], values: Array(response.payload.dropFirst(3)))
+        return Self(
+            number: response.payload[1],
+            mode: response.payload[2],
+            values: Array(response.payload.dropFirst(headerLength))
+        )
     }
 
     public func settingStaticColor(red: UInt8, green: UInt8, blue: UInt8) throws -> Self {
@@ -83,10 +95,15 @@ public struct SayoLightingV2Configuration: Codable, Equatable, Sendable {
 }
 
 public struct SayoIndexedRecord: Equatable, Codable, Sendable, Identifiable {
+    private static let headerLength = 3
+    private static let maximumValueCount = SayoPacket.maximumPayloadLength - headerLength
+
     public var id: Int { number }
     public var number: Int
     public var mode: UInt8
     public var values: [UInt8]
+
+    var hasValidValueCount: Bool { values.count <= Self.maximumValueCount }
 
     public init(number: Int, mode: UInt8, values: [UInt8]) {
         self.number = number
@@ -123,13 +140,13 @@ public struct SayoIndexedRecord: Equatable, Codable, Sendable, Identifiable {
         guard response.command == 0 else {
             throw SayoProtocolError.deviceRejected(command: requestCommand, code: response.command)
         }
-        guard response.payload.count >= 3 else {
+        guard response.payload.count >= headerLength else {
             throw SayoProtocolError.invalidPacket("indexed record response is shorter than three bytes")
         }
         return Self(
             number: Int(response.payload[1]),
             mode: response.payload[2],
-            values: Array(response.payload.dropFirst(3))
+            values: Array(response.payload.dropFirst(headerLength))
         )
     }
 
@@ -137,10 +154,14 @@ public struct SayoIndexedRecord: Equatable, Codable, Sendable, Identifiable {
         guard let encodedNumber = UInt8(exactly: number) else {
             throw SayoProtocolError.invalidPacket("indexed record number is outside the UInt8 range")
         }
-        guard values.count <= 57 else {
-            throw SayoProtocolError.invalidPacket("indexed record has more than 57 value bytes")
-        }
+        try validateValueCount()
         return SayoPacket(command: command, payload: [1, encodedNumber, mode] + values)
+    }
+
+    func validateValueCount() throws {
+        guard hasValidValueCount else {
+            throw SayoProtocolError.invalidPacket("indexed record has more than \(Self.maximumValueCount) value bytes")
+        }
     }
 }
 

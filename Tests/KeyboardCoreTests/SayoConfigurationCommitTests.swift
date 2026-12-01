@@ -337,6 +337,37 @@ struct SayoConfigurationCommitTests {
     }
 
     @Test
+    func anOversizedIndexedRecordIsRejectedBeforeItsNumberIsEncoded() async throws {
+        let transport = ScriptedHID()
+        let (service, _) = try await selected(transport)
+        let record = SayoIndexedRecord(number: -1, mode: 0, values: [UInt8](repeating: 0, count: 58))
+        let before = transport.inspect().requests.count
+
+        #expect(throws: SayoProtocolError.invalidPacket("indexed record number is outside the UInt8 range")) {
+            try record.writePacket(command: 0x0C)
+        }
+        await #expect(throws: SayoProtocolError.invalidPacket("indexed record has more than 57 value bytes")) {
+            try await service.writeIndexedRecord(command: 0x0C, record: record)
+        }
+        #expect(transport.inspect().requests.count == before)
+    }
+
+    @Test
+    func scriptReadContinuesAfterFullReportAndStopsAtShortReport() async throws {
+        let transport = ScriptedHID()
+        let (service, _) = try await selected(transport)
+        let image = [UInt8](repeating: 0xA5, count: 60) + [0x11, 0x22]
+        transport.configure { $0.scriptBytes = image }
+        let before = transport.inspect().requests.count
+
+        #expect(try await service.readRawScriptImage(maximumBytes: 120) == image)
+
+        let requests = transport.inspect().requests.dropFirst(before)
+        #expect(requests.map(\.command) == [0xF0, 0xF0])
+        #expect(requests.map(\.payload) == [[0, 0], [0, 60]])
+    }
+
+    @Test
     func scriptsVerifyTheTerminatorBeforeFlash() async throws {
         let transport = ScriptedHID()
         let (service, snapshot) = try await selected(transport)

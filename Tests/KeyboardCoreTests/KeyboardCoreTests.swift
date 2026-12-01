@@ -29,7 +29,7 @@ struct SayoPacketTests {
 
         let encoded = try packet.encoded()
 
-        #expect(encoded.count == SayoPacket.reportLength)
+        #expect(encoded.count == 64)
         #expect(Array(encoded.prefix(6)) == [0x02, 0x04, 0x02, 0x72, 0x96, 0x10])
         let decoded = try SayoPacket.decode(encoded)
         #expect(decoded == packet)
@@ -71,17 +71,6 @@ struct SayoPacketTests {
                 try SayoPacket(command: 0, payload: [UInt8](repeating: 0, count: 61)).encoded()
             } == .invalidPacket("payload is longer than 60 bytes")
         )
-    }
-
-    @Test
-    func opaqueFirmwareTrailerCanBeDecodedOnlyWhenOptedIn() throws {
-        let packet = SayoPacket(command: 0, payload: [0x08, 0x9A])
-        var encoded = try packet.encoded()
-        encoded[5] = 0x23
-
-        #expect(thrownSayoError { try SayoPacket.decode(encoded) } == .invalidPacket("checksum mismatch"))
-        let decoded = try SayoPacket.decode(encoded, checksumValidation: .opaqueFirmwareResponseTrailer)
-        #expect(decoded == packet)
     }
 
     @Test

@@ -36,6 +36,18 @@ struct SayoPacketTests {
     }
 
     @Test
+    func fullReportUsesItsLastByteForTheChecksum() throws {
+        let packet = SayoPacket(command: 0x04, payload: [UInt8](repeating: 1, count: 60))
+
+        let encoded = try packet.encoded()
+
+        #expect(encoded.count == 64)
+        #expect(Array(encoded.prefix(3)) == [0x02, 0x04, 60])
+        #expect(encoded.last == 0x7E)
+        #expect(try SayoPacket.decode(encoded) == packet)
+    }
+
+    @Test
     func decodeRejectsInvalidChecksumAndPayloadBounds() throws {
         var corrupt = try SayoPacket(command: 0, payload: [1, 2, 3]).encoded()
         corrupt[6] ^= 0xFF

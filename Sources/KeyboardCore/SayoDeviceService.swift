@@ -327,9 +327,7 @@ public actor SayoDeviceService {
     @discardableResult
     public func writeIndexedRecord(command: UInt8, record: SayoIndexedRecord) throws -> SayoIndexedRecord {
         _ = try requireSelectedDevice()
-        guard record.values.count <= 57 else {
-            throw SayoProtocolError.invalidPacket("indexed record has more than 57 value bytes")
-        }
+        try record.validateValueCount()
         let response = try transact(record.writePacket(command: command))
         let echoed = try SayoIndexedRecord.decode(response: response, requestCommand: command)
         guard echoed == record else {
@@ -494,10 +492,9 @@ public actor SayoDeviceService {
             let chunk = Array(response.payload.prefix(boundedMaximum - address))
             image.append(contentsOf: chunk)
             address += chunk.count
-            // A full vendor response carries 60 payload bytes. The firmware's
-            // final short chunk is the end marker; do not probe one address
-            // past it and turn normal discovery into a rejected command.
-            if response.payload.count < 60 || chunk.count < response.payload.count { break }
+            // The firmware's final short chunk is the end marker; do not probe one
+            // address past it and turn normal discovery into a rejected command.
+            if response.payload.count < SayoPacket.maximumPayloadLength || chunk.count < response.payload.count { break }
         }
         while image.last == 0 { image.removeLast() }
         return image

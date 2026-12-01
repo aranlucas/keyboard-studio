@@ -77,7 +77,7 @@ struct SystemSayoHIDTransport: SayoHIDTransport {
                 responseBytes,
                 checksumValidation: .opaqueFirmwareResponseTrailer
             )
-            let trailerIndex = 3 + response.payload.count
+            let trailerIndex = response.trailerIndex
             let trailer = trailerIndex < responseBytes.count ? responseBytes[trailerIndex] : 0
             if response.command == 0 {
                 Self.logger.debug(

@@ -35,8 +35,10 @@ public struct SayoConfigurationPlan: Equatable, Sendable {
         for button in buttons { _ = try button.writePacket().encoded() }
         try unique(lighting.map { Int($0.number) })
         for light in lighting {
-            guard (9 ... 57).contains(light.values.count) else {
-                throw SayoProtocolError.invalidPacket("Lighting v2 record must contain nine to 57 value bytes")
+            guard light.hasValidValueCount else {
+                throw SayoProtocolError.invalidPacket(
+                    "Lighting v2 record must contain nine to \(SayoLightingV2Configuration.maximumValueCount) value bytes"
+                )
             }
             _ = try light.writePacket().encoded()
         }

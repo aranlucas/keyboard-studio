@@ -147,7 +147,7 @@ public struct SayoDeviceBackup: Equatable, Codable, Sendable {
             throw SayoProtocolError.invalidBackup("lighting record count does not match keyboard capabilities")
         }
         for (index, record) in lighting.enumerated() {
-            guard record.number == index, (9 ... 57).contains(record.values.count) else {
+            guard record.number == index, record.hasValidValueCount else {
                 throw SayoProtocolError.invalidBackup("lighting record \(index + 1) has an invalid shape")
             }
         }
@@ -163,7 +163,7 @@ public struct SayoDeviceBackup: Equatable, Codable, Sendable {
         guard records.count == expectedCount else {
             throw SayoProtocolError.invalidBackup("\(name) record count does not match keyboard capabilities")
         }
-        guard records.allSatisfy({ $0.values.count <= 57 }) else {
+        guard records.allSatisfy(\.hasValidValueCount) else {
             throw SayoProtocolError.invalidBackup("a \(name) record is too large")
         }
         guard records.enumerated().allSatisfy({ $0.element.number == $0.offset }) else {

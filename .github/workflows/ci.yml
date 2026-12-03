@@ -59,3 +59,4 @@ jobs:
           name: audit-baseline-regressions
           path: .build/ci-audit/logs/*.log
           include-hidden-files: true
+          if-no-files-found: error

@@ -1,0 +1,38 @@
+amends "hk:/Config.pkl"
+
+import "hk:/Builtins.pkl"
+
+hooks {
+  ["pre-commit"] {
+    fix = true
+    stash = "git"
+    steps {
+      ["format"] = (Builtins.trailing_whitespace) {
+        glob = List("*.swift", "*.c", "*.h", "*.yml", "*.pkl", "Makefile")
+      }
+      ["lint"] {
+        depends = "format"
+        check = "git diff --check HEAD --"
+      }
+    }
+  }
+
+  ["pre-push"] {
+    steps {
+      ["ci"] {
+        check = """
+          set -eu
+          revision=$(git rev-parse --verify "${HK_TO_REF:-HEAD}^{commit}")
+          if [ "$revision" = "$(git rev-parse HEAD)" ] && [ -z "$(git status --porcelain)" ]; then
+            exec make -k ci
+          fi
+          checkout=$(mktemp -d)
+          trap 'rm -rf "$checkout"' EXIT
+          git clone --quiet --shared --no-checkout . "$checkout"
+          git -C "$checkout" checkout --quiet --detach "$revision"
+          make -k -C "$checkout" ci
+          """
+      }
+    }
+  }
+}

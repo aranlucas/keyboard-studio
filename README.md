@@ -92,7 +92,15 @@ swift test -j 2
 swift run -c release protocol-check
 ```
 
-The repository CI runs whitespace/package-graph checks, `swift test`, a release build, `protocol-check`, and a Clang static analysis pass over the HID bridge. A physical keyboard is required to exercise live HID discovery and flash writes.
+On a Mac with Xcode selected, run the full CI suite from a Git checkout that includes the audited revision:
+
+```bash
+make -k ci
+```
+
+This runs the tracked-file secret scan, whitespace and package-graph checks, Clang analysis, the full debug test suite, a release build of every product, and the release protocol assertions. The historical check rebuilds the audited code with the current commit’s core tests and verifies three expected failures. Its logs are in `.build/ci-audit/logs/`. All PRs run the full suite when ready for review. Live HID discovery and flash writes require a physical keyboard.
+
+To enable the local Git hooks, install hk 2.15 or later and run `hk install` in your checkout. The commit hook formats trailing whitespace in staged source and build files and checks the diff. The push hook runs the full CI suite.
 
 The [hardware protocol notes](work/keyboard-two/report/reverse-engineering.md)
 retain observed firmware quirks and the reasons for preserving opaque bytes.

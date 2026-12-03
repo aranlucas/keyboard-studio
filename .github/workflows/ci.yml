@@ -24,28 +24,24 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 2
+          filter: blob:none
 
       - parallel:
           - name: Check for accidental secrets
-            run: |
-              secret_pattern='BEGIN (RSA|OPENSSH|EC|PGP) PRIVATE KEY|AKIA[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,}|sk-[A-Za-z0-9_-]{20,}|xox[baprs]-[A-Za-z0-9-]{10,}|glpat-[A-Za-z0-9_-]{20,}|(cfp_|cf_)[A-Za-z0-9_-]{20,}|npm_[A-Za-z0-9_-]{20,}|(CLOUDFLARE_API_TOKEN|CLOUDFLARE_API_KEY|CF_API_TOKEN)[[:space:]]*[:=][[:space:]]*[A-Za-z0-9_-]{20,}|NPM_TOKEN[[:space:]]*[:=][[:space:]]*[A-Za-z0-9_-]{20,}'
-              if matches=$(git grep -l -I -E "$secret_pattern"); then
-                echo "Potential credential material is tracked in:"
-                echo "$matches"
-                exit 1
-              fi
-
+            run: make secrets
           - name: "Lint: whitespace and package graph"
-            run: git diff --check && swift package show-dependencies
-
+            run: make lint
           - name: Analyze the C HID bridge
-            run: clang --analyze -Xanalyzer -analyzer-output=text -I Sources/CHIDBridge/include Sources/CHIDBridge/CHIDBridge.c
-
-          - name: Test, build release, and run protocol assertions
-            run: swift test && swift build -c release && swift run -c release protocol-check
+            run: make analyze
+          - name: Run the Swift test suite
+            run: make test
+          - name: Build release products and run protocol assertions
+            run: make release
 
   regression-baseline:
     name: Prove audit regressions on pre-fix baseline
+    if: ${{ github.event.pull_request.draft != true }}
     runs-on: macos-15
     timeout-minutes: 10
     steps:
@@ -53,26 +49,13 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-      - name: Apply regression tests to audited baseline
-        run: |
-          git diff e676e65555366958fa08e55d20d6681771e37e56 HEAD -- Tests/KeyboardCoreTests > "$RUNNER_TEMP/regressions.patch"
-          git checkout --detach e676e65555366958fa08e55d20d6681771e37e56
-          git apply "$RUNNER_TEMP/regressions.patch"
-      - name: Confirm split-event and Unicode-name defects
-        run: |
-          swift build --build-tests
-          for regression in splitCompletionAcrossPollsUpdatesLifecycleCache deviceNameRoundTripsUTF16 releasingOneChordKeyPreventsBothHold; do
-            if swift test --skip-build --filter "$regression" > "$RUNNER_TEMP/$regression.log" 2>&1; then
-              cat "$RUNNER_TEMP/$regression.log"
-              echo "Expected baseline regression failure: $regression"
-              exit 1
-            fi
-            cat "$RUNNER_TEMP/$regression.log"
-            grep -q 'Expectation failed\|Caught error' "$RUNNER_TEMP/$regression.log"
-          done
+          filter: blob:none
+      - name: Confirm split-event, Unicode-name and chord defects
+        run: make regression-baseline
       - name: Upload baseline reproduction evidence
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: audit-baseline-regressions
-          path: ${{ runner.temp }}/*.log
+          path: .build/ci-audit/logs/*.log
+          include-hidden-files: true

@@ -27,17 +27,8 @@ jobs:
           fetch-depth: 2
           filter: blob:none
 
-      - parallel:
-          - name: Check for accidental secrets
-            run: make secrets
-          - name: "Lint: whitespace and package graph"
-            run: make lint
-          - name: Analyze the C HID bridge
-            run: make analyze
-          - name: Run the Swift test suite
-            run: make test
-          - name: Build release products and run protocol assertions
-            run: make release
+      - name: Check the package, run tests, and verify release products
+        run: make current
 
   regression-baseline:
     name: Prove audit regressions on pre-fix baseline

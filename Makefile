@@ -1,4 +1,6 @@
 SHELL := /bin/bash
+# Git hooks can inherit the Command Line Tools SDK while Swift uses Xcode.
+export SDKROOT := $(shell xcrun --sdk macosx --show-sdk-path)
 baseline := e676e65555366958fa08e55d20d6681771e37e56
 audit := .build/ci-audit
 regressions := splitCompletionAcrossPollsUpdatesLifecycleCache deviceNameRoundTripsUTF16 releasingOneChordKeyPreventsBothHold
@@ -19,7 +21,7 @@ lint:
 	git diff --check HEAD^1 HEAD --
 	git diff --check
 	git diff --cached --check
-	swift package show-dependencies
+	swift package --scratch-path .build/ci-graph show-dependencies
 
 analyze:
 	clang --analyze -Xanalyzer -analyzer-werror -Xanalyzer -analyzer-output=text -I Sources/CHIDBridge/include Sources/CHIDBridge/CHIDBridge.c

@@ -55,6 +55,24 @@ public actor SayoDeviceService {
         (try? transport.findDevice()) != nil
     }
 
+    package enum Presence: Sendable {
+        case absent, unselected, selected
+    }
+
+    /// Discovery can invalidate a selection, but only a snapshot can establish one.
+    package func refreshPresence(for snapshot: SayoDeviceSnapshot?) -> Presence {
+        guard let connected = try? transport.findDevice() else {
+            clearSelection()
+            return .absent
+        }
+        guard let snapshot, selectedDevice?.matches(snapshot) == true else { return .unselected }
+        guard connected.matches(snapshot) else {
+            clearSelection()
+            return .unselected
+        }
+        return .selected
+    }
+
     /// Drops the device selected by the last successful snapshot refresh.
     /// A later explicit refresh is required to select another physical device.
     public func clearSelection() {

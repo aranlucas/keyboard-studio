@@ -248,15 +248,18 @@ final class AppModel: ObservableObject {
         if keyboardAccessStatus != accessStatus {
             keyboardAccessStatus = accessStatus
         }
-        guard accessStatus == .granted else { return }
+        guard accessStatus == .granted, !isSaving, !isLoadingDevice else { return }
 
-        let isPresent = await deviceService.isPresent()
-        if isPresent {
-            if deviceSnapshot == nil {
-                deviceMessage = "A keyboard is present. Press Refresh to select it and load its configuration."
-            }
-        } else {
-            await deviceService.clearSelection()
+        let snapshot = deviceSnapshot
+        let presence = await deviceService.refreshPresence(for: snapshot)
+        guard deviceSnapshot == snapshot, !isLoadingDevice else { return }
+        switch presence {
+        case .selected:
+            break
+        case .unselected:
+            deviceSnapshot = nil
+            deviceMessage = "A keyboard is present. Press Refresh to select it and load its configuration."
+        case .absent:
             if deviceSnapshot != nil {
                 deviceSnapshot = nil
                 deviceMessage = "The second keyboard was disconnected."

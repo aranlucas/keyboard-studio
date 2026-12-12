@@ -46,9 +46,9 @@ struct LightingStudioView: View {
         .toolbar {
             ToolbarItemGroup {
                 Button("Save Effects") { Task { await model.saveLighting() } }
-                    .disabled(model.lightingConfigurations.isEmpty || model.isSaving)
+                    .disabled(model.lightingConfigurations.isEmpty || !model.canUseDevice)
                 Button("Save Palettes") { Task { await model.saveColorTables() } }
-                    .disabled(model.colorTables.isEmpty || model.isSaving)
+                    .disabled(model.colorTables.isEmpty || !model.canUseDevice)
             }
         }
     }
@@ -225,7 +225,7 @@ struct MacrosStudioView: View {
                                     .foregroundStyle(.secondary)
                                 Spacer()
                                 Button("Save Selected Text") { Task { await model.saveStrings() } }
-                                    .disabled(model.isSaving)
+                                    .disabled(!model.canUseDevice)
                             }
                         }
                     }
@@ -238,6 +238,7 @@ struct MacrosStudioView: View {
                             Text("Password values are deliberately not read during normal device refresh or included in backups by default.")
                                 .foregroundStyle(.secondary)
                             Button("Load Password Slots") { Task { await model.loadSecrets() } }
+                                .disabled(!model.canUseDevice)
                                 .buttonStyle(.borderedProminent)
                         } else if !model.passwordSlots.isEmpty {
                             Picker("Slot", selection: $model.selectedPasswordSlot) {
@@ -252,6 +253,7 @@ struct MacrosStudioView: View {
                                     .foregroundStyle(.secondary)
                                 Spacer()
                                 Button("Save Selected Password") { Task { await model.savePasswords() } }
+                                    .disabled(!model.canUseDevice)
                             }
                         }
                     }
@@ -339,7 +341,7 @@ struct ScriptsStudioView: View {
         .toolbar {
             Button("Save Scripts") { Task { await model.saveScripts() } }
                 .buttonStyle(.borderedProminent)
-                .disabled(model.scriptSlots.isEmpty || model.isSaving)
+                .disabled(model.scriptSlots.isEmpty || !model.canUseDevice)
         }
     }
 
@@ -373,7 +375,7 @@ struct DeviceSettingsStudioView: View {
                         TextField("Device name", text: $model.editableDeviceName)
                             .frame(maxWidth: 420)
                         Button("Save Name") { Task { await model.saveDeviceName() } }
-                            .disabled(model.editableDeviceName.isEmpty || model.isSaving)
+                            .disabled(model.editableDeviceName.isEmpty || !model.canUseDevice)
                         Spacer()
                     }
                     .padding(8)
@@ -435,7 +437,7 @@ struct BackupStudioView: View {
                             .foregroundStyle(.secondary)
                         Button("Export Backup…") { Task { await model.exportBackup() } }
                             .buttonStyle(.borderedProminent)
-                            .disabled(model.deviceSnapshot == nil)
+                            .disabled(!model.canUseDevice)
                     }
                     .padding(8)
                 }
@@ -445,6 +447,7 @@ struct BackupStudioView: View {
                         Text("Import accepts files up to 1 MiB and validates the connected keyboard's product, serial, model, firmware, button layout, and advertised capabilities before staging. Nothing is written until you review the relevant page and press Save; imported scripts and passwords still deserve the same care as live device data.")
                             .foregroundStyle(.secondary)
                         Button("Import Backup…") { model.importBackup() }
+                            .disabled(!model.canUseDevice)
                     }
                     .padding(8)
                 }

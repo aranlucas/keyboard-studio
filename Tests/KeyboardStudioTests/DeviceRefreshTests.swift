@@ -39,7 +39,11 @@ struct DeviceRefreshTests {
 private final class SwappableHID: SayoHIDTransport {
     let serial = OSAllocatedUnfairLock<String?>(initialState: "A")
 
-    func accessStatus() -> SayoKeyboardAccessStatus { .granted }
+    let access = OSAllocatedUnfairLock<SayoKeyboardAccessStatus>(initialState: .granted)
+    enum NameRead: Sendable { case success, disconnect, revokeAccess, reject }
+    let nameRead = OSAllocatedUnfairLock<NameRead>(initialState: .success)
+
+    func accessStatus() -> SayoKeyboardAccessStatus { access.withLock { $0 } }
     func requestAccess() -> Bool { false }
     func findDevice() throws -> DeviceIdentity {
         guard let serial = serial.withLock({ $0 }) else {
@@ -52,7 +56,20 @@ private final class SwappableHID: SayoHIDTransport {
     func transact(_ packet: SayoPacket, boundTo identity: DeviceIdentity) throws -> SayoPacket {
         switch packet.command {
         case 0:
-            return SayoPacket(command: 0, payload: [0, 1, 0, 1, 0, 0, 0, 0, 22])
+            return SayoPacket(command: 0, payload: [0, 1, 0, 1, 0, 0, 0, 0, 22, 8])
+        case 8 where packet.payload.first == 0:
+            switch nameRead.withLock({ $0 }) {
+            case .disconnect:
+                serial.withLock { $0 = nil }
+                throw SayoDeviceServiceError.transport("Disconnected during setup")
+            case .revokeAccess:
+                access.withLock { $0 = .denied }
+                throw SayoDeviceServiceError.keyboardAccessRequired
+            case .reject:
+                return SayoPacket(command: 1, payload: [])
+            case .success:
+                return SayoPacket(command: 0, payload: [0])
+            }
         case 22 where packet.payload.first == 0:
             var header = [UInt8](repeating: 0, count: 16)
             header[1] = packet.payload[1]
@@ -95,5 +112,68 @@ extension DeviceRefreshTests {
         await model.refreshDevice()
         #expect(model.deviceSnapshot?.serialNumber == "B")
         #expect(model.editableDeviceName.isEmpty)
+    }
+}
+
+extension DeviceRefreshTests {
+    @Test(arguments: [SayoKeyboardAccessStatus.denied, .unknown]) @MainActor
+    func losingAccessRequiresExplicitRefresh(status: SayoKeyboardAccessStatus) async throws {
+        let transport = SwappableHID()
+        let service = SayoDeviceService(transport: transport)
+        let model = AppModel(deviceService: service, startsAutomatically: false)
+        await model.refreshDevice()
+        try #require(model.deviceSnapshot != nil)
+
+        transport.access.withLock { $0 = status }
+        await model.refreshDevicePresence()
+        #expect(model.keyboardAccessStatus == status)
+        #expect(!model.canUseDevice)
+        #expect(model.keyboardConnectionLabel == "Keyboard access needed")
+        #expect(model.deviceSnapshot == nil)
+        #expect(!model.deviceMessage.contains("Connected"))
+        transport.access.withLock { $0 = .granted }
+        await model.refreshDevicePresence()
+        #expect(model.deviceSnapshot == nil)
+        #expect(!model.canUseDevice)
+        #expect(model.keyboardConnectionLabel == "Keyboard not connected")
+        do {
+            _ = try await service.readDeviceName()
+            Issue.record("Restoring permission must not restore selection")
+        } catch SayoDeviceServiceError.deviceSelectionRequired {}
+        await model.refreshDevice()
+        #expect(model.deviceSnapshot?.serialNumber == "A")
+    }
+
+    @Test(arguments: [SwappableHID.NameRead.disconnect, .revokeAccess]) @MainActor
+    fileprivate func losingDeviceDuringExtendedReadDoesNotPublishConnection(failure: SwappableHID.NameRead) async {
+        let transport = SwappableHID()
+        let model = AppModel(deviceService: SayoDeviceService(transport: transport), startsAutomatically: false)
+        transport.nameRead.withLock { $0 = failure }
+        await model.refreshDevice()
+        #expect(model.deviceSnapshot == nil)
+        #expect(!model.deviceMessage.contains("Connected"))
+
+        #expect(!model.canUseDevice)
+        #expect(model.keyboardAccessStatus == (failure == .disconnect ? .granted : .denied))
+
+        transport.nameRead.withLock { $0 = .success }
+        transport.access.withLock { $0 = .granted }
+        transport.serial.withLock { $0 = "B" }
+        await model.refreshDevice()
+        #expect(model.deviceSnapshot?.serialNumber == "B")
+        #expect(model.deviceMessage.contains("Connected"))
+        #expect(model.canUseDevice)
+        #expect(model.keyboardConnectionLabel == "Keyboard connected")
+    }
+
+    @Test @MainActor
+    func rejectedOptionalReadKeepsSelectedKeyboardUsable() async {
+        let transport = SwappableHID()
+        transport.nameRead.withLock { $0 = .reject }
+        let model = AppModel(deviceService: SayoDeviceService(transport: transport), startsAutomatically: false)
+        await model.refreshDevice()
+        #expect(model.deviceSnapshot?.serialNumber == "A")
+        #expect(model.canUseDevice)
+        #expect(model.configurationMessage.contains("extended feature failed"))
     }
 }

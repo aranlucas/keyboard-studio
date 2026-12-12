@@ -28,8 +28,10 @@ struct CodexDeckMenuBarView: View {
 
         Divider()
 
-        Text(model.isCodexDeckInstalled ? "Layer 1 installed" : "Layer 1 not installed")
-        Text(model.keyboardAccessStatus == .granted ? "Keyboard connected" : "Keyboard access needed")
+        if model.deviceSnapshot != nil {
+            Text(model.isCodexDeckInstalled ? "Layer 1 installed" : "Layer 1 not installed")
+        }
+        Text(model.keyboardConnectionLabel)
 
         if model.keyboardAccessStatus != .granted {
             Button("Open Input Monitoring") {

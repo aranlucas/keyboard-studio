@@ -136,7 +136,7 @@ private struct CodexDeckView: View {
                                 Task { await model.installCodexDeck() }
                             }
                             .buttonStyle(.borderedProminent)
-                            .disabled(model.deviceSnapshot == nil || model.isSaving)
+                            .disabled(!model.canUseDevice)
                         }
 
                         Divider()
@@ -152,7 +152,7 @@ private struct CodexDeckView: View {
                             Button("Test RGB") {
                                 Task { await model.previewCodexDeckLight() }
                             }
-                            .disabled(model.deviceSnapshot == nil || !model.supportsRGBLighting)
+                            .disabled(!model.canUseDevice || !model.supportsRGBLighting)
                             Button("Open Codex") { model.openCodex() }
                             Button("Clear alert") {
                                 Task { await model.acknowledgeCodexDeck() }
@@ -430,7 +430,7 @@ private struct KeyboardEditorView: View {
                     Label("Save to keyboard", systemImage: "square.and.arrow.down")
                 }
                 .buttonStyle(.borderedProminent)
-                .disabled(model.deviceSnapshot == nil || model.isLoadingDevice || model.isSaving)
+                .disabled(!model.canUseDevice)
             }
         }
     }

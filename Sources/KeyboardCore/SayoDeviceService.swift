@@ -56,11 +56,17 @@ public actor SayoDeviceService {
     }
 
     package enum Presence: Sendable {
+        case accessRequired(SayoKeyboardAccessStatus)
         case absent, unselected, selected
     }
 
     /// Discovery can invalidate a selection, but only a snapshot can establish one.
     package func refreshPresence(for snapshot: SayoDeviceSnapshot?) -> Presence {
+        let access = accessStatus()
+        guard access == .granted else {
+            clearSelection()
+            return .accessRequired(access)
+        }
         guard let connected = try? transport.findDevice() else {
             clearSelection()
             return .absent

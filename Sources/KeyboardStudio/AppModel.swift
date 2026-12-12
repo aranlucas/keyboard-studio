@@ -217,24 +217,25 @@ final class AppModel: ObservableObject {
         secretsAreLoaded = false
         includeSecretsInBackup = false
 
-        let accessStatus = await deviceService.accessStatus()
-        if keyboardAccessStatus != accessStatus {
-            keyboardAccessStatus = accessStatus
-        }
-
+        deviceSnapshot = nil
+        deviceMessage = "Reading keyboard configuration…"
         do {
             let snapshot = try await deviceService.readSnapshot()
+            let configuration = await loadExtendedConfiguration(for: snapshot)
+            let presence = await deviceService.refreshPresence(for: snapshot)
+            guard applyPresence(presence) else { return }
+
             deviceSnapshot = snapshot
+            extendedDeviceConfiguration = configuration
             appliedLampFrame = nil
             editableButtons = snapshot.buttons
             selectedLayer = min(selectedLayer, max(0, availableLayerCount - 1))
-            await loadExtendedConfiguration(for: snapshot)
             let version = snapshot.firmwareVersion.map { String(format: "0x%04X", $0) } ?? "unknown"
             deviceMessage = "Connected · firmware \(version) · \(snapshot.buttons.count) buttons"
             isLoadingDevice = false
             await synchronizeCodexStatusLamp()
         } catch {
-            deviceSnapshot = nil
+            keyboardAccessStatus = await deviceService.accessStatus()
             deviceMessage = error.localizedDescription
         }
     }
@@ -244,27 +245,38 @@ final class AppModel: ObservableObject {
     /// explicit Refresh button because it performs dozens of HID transactions.
     func refreshDevicePresence() async {
         guard !isSaving, !isLoadingDevice else { return }
-        let accessStatus = await deviceService.accessStatus()
-        if keyboardAccessStatus != accessStatus {
-            keyboardAccessStatus = accessStatus
-        }
-        guard accessStatus == .granted, !isSaving, !isLoadingDevice else { return }
-
         let snapshot = deviceSnapshot
         let presence = await deviceService.refreshPresence(for: snapshot)
         guard deviceSnapshot == snapshot, !isLoadingDevice else { return }
+        _ = applyPresence(presence)
+    }
+
+    private func applyPresence(_ presence: SayoDeviceService.Presence) -> Bool {
         switch presence {
+        case .accessRequired(let status):
+            keyboardAccessStatus = status
+            deviceMessage = SayoDeviceServiceError.keyboardAccessRequired.localizedDescription
         case .selected:
-            break
+            if keyboardAccessStatus != .granted { keyboardAccessStatus = .granted }
+            return true
         case .unselected:
-            deviceSnapshot = nil
+            keyboardAccessStatus = .granted
             deviceMessage = "A keyboard is present. Press Refresh to select it and load its configuration."
         case .absent:
-            if deviceSnapshot != nil {
-                deviceSnapshot = nil
-                deviceMessage = "The second keyboard was disconnected."
-            }
+            keyboardAccessStatus = .granted
+            deviceMessage = "The second keyboard was disconnected."
         }
+        deviceSnapshot = nil
+        return false
+    }
+
+    var canUseDevice: Bool {
+        keyboardAccessStatus == .granted && deviceSnapshot != nil && !isLoadingDevice && !isSaving
+    }
+
+    var keyboardConnectionLabel: String {
+        guard keyboardAccessStatus == .granted else { return "Keyboard access needed" }
+        return deviceSnapshot == nil ? "Keyboard not connected" : "Keyboard connected"
     }
 
     func requestKeyboardAccess() async {
@@ -777,7 +789,7 @@ final class AppModel: ObservableObject {
     }
 
     var isCodexDeckInstalled: Bool {
-        CodexDeckProfile.isInstalled(in: editableButtons)
+        deviceSnapshot != nil && CodexDeckProfile.isInstalled(in: editableButtons)
     }
 
     var supportsRGBLighting: Bool {
@@ -829,7 +841,7 @@ final class AppModel: ObservableObject {
         setLayer(value, for: buttonIndex)
     }
 
-    private func loadExtendedConfiguration(for snapshot: SayoDeviceSnapshot) async {
+    private func loadExtendedConfiguration(for snapshot: SayoDeviceSnapshot) async -> ExtendedDeviceConfiguration {
         var loadedConfiguration = ExtendedDeviceConfiguration()
         do {
             if snapshot.supportedCommands.contains(0x10) {
@@ -861,9 +873,7 @@ final class AppModel: ObservableObject {
         } catch {
             loadedConfiguration.message = "The basic key map loaded, but an extended feature failed: \(error.localizedDescription)"
         }
-        if extendedDeviceConfiguration != loadedConfiguration {
-            extendedDeviceConfiguration = loadedConfiguration
-        }
+        return loadedConfiguration
     }
 
     private func deliverNotification(for activity: CodexActivity) async {

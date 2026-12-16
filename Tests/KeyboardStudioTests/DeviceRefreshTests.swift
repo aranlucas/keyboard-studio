@@ -177,3 +177,18 @@ extension DeviceRefreshTests {
         #expect(model.configurationMessage.contains("extended feature failed"))
     }
 }
+
+@Test func backupReplacesPublicFilePrivately() throws {
+    let manager = FileManager.default
+    let directory = manager.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try manager.createDirectory(at: directory, withIntermediateDirectories: false)
+    defer { try? manager.removeItem(at: directory) }
+    let url = directory.appendingPathComponent("backup.json")
+    try Data().write(to: url)
+    try manager.setAttributes([.posixPermissions: 0o644], ofItemAtPath: url.path)
+    let data = Data("{}".utf8)
+    try writePrivateBackup(data, to: url)
+    let attributes = try manager.attributesOfItem(atPath: url.path)
+    #expect(attributes[.posixPermissions] as? Int == 0o600)
+    #expect(try Data(contentsOf: url) == data)
+}

@@ -520,11 +520,7 @@ final class AppModel: ObservableObject {
             let encoder = JSONEncoder()
             encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
             encoder.dateEncodingStrategy = .iso8601
-            try encoder.encode(backup).write(to: url, options: .atomic)
-            try FileManager.default.setAttributes(
-                [.posixPermissions: NSNumber(value: Int16(0o600))],
-                ofItemAtPath: url.path
-            )
+            try writePrivateBackup(encoder.encode(backup), to: url)
             configurationMessage = includeSecretsInBackup && secretsAreLoaded
                 ? "Backup exported with password slots. Keep the file private."
                 : "Backup exported without password values."

@@ -435,7 +435,7 @@ struct BackupStudioView: View {
                             ? "Password values are excluded unless you opt in. Included files should be treated as secrets."
                             : "Load password slots from Text & Passwords before they can be included.")
                             .foregroundStyle(.secondary)
-                        Button("Export Backup…") { Task { await model.exportBackup() } }
+                        Button("Export Backup…") { model.exportBackup() }
                             .buttonStyle(.borderedProminent)
                             .disabled(!model.canUseDevice)
                     }

@@ -57,7 +57,9 @@ private final class SwappableHID: SayoHIDTransport {
     func transact(_ packet: SayoPacket, boundTo identity: DeviceIdentity) throws -> SayoPacket {
         switch packet.command {
         case 0:
-            return SayoPacket(command: 0, payload: [0, 1, 0, 1, 0, 0, 0, 0, 22, 8, 0x10])
+            return SayoPacket(command: 0, payload: [0, 1, 0, 1, 0, 0, 0, 0, 22, 8, 0x10, 0x0C])
+        case 0x0C:
+            return SayoPacket(command: 0, payload: packet.payload + [0])
         case 0x10:
             let number = packet.payload[1]
             if packet.payload.first == 1 {
@@ -93,6 +95,36 @@ private final class SwappableHID: SayoHIDTransport {
 }
 
 extension DeviceRefreshTests {
+    @Test @MainActor
+    func incompleteBackupSkipsDestinationAndRequestsRefresh() async {
+        let transport = SwappableHID()
+        transport.nameRead.withLock { $0 = .reject }
+        let model = AppModel(deviceService: SayoDeviceService(transport: transport), startsAutomatically: false)
+        await model.refreshDevice()
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: url) }
+        model.exportBackup { _ in
+            Issue.record("An invalid backup should not open the save panel")
+            return url
+        }
+        #expect(!FileManager.default.fileExists(atPath: url.path))
+        #expect(model.configurationMessage.contains("Refresh"))
+    }
+
+    @Test @MainActor
+    func completeBackupPassesImportValidation() async throws {
+        let model = AppModel(deviceService: SayoDeviceService(transport: SwappableHID()), startsAutomatically: false)
+        await model.refreshDevice()
+        let snapshot = try #require(model.deviceSnapshot)
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: url) }
+        model.exportBackup { _ in url }
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let backup = try decoder.decode(SayoDeviceBackup.self, from: Data(contentsOf: url))
+        try backup.validate(for: snapshot)
+    }
+
     @Test(arguments: [true, false]) @MainActor
     func flashRestoresNormalLighting(afterFocus: Bool) async throws {
         let transport = SwappableHID()

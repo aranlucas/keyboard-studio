@@ -493,7 +493,7 @@ final class AppModel: ObservableObject {
         configurationMessage = "\(template.title) staged for the script image. Save Scripts to write it."
     }
 
-    func exportBackup() async {
+    func exportBackup(destination: @MainActor (String) -> URL? = AppModel.backupDestination) {
         guard let snapshot = deviceSnapshot else {
             configurationMessage = "Connect the keyboard before creating a backup."
             return
@@ -512,10 +512,13 @@ final class AppModel: ObservableObject {
             passwords: includeSecretsInBackup && secretsAreLoaded ? passwordSlots : nil,
             strings: stringSlots
         )
-        let panel = NSSavePanel()
-        panel.nameFieldStringValue = "\(snapshot.product.replacingOccurrences(of: " ", with: "-"))-backup.json"
-        panel.allowedContentTypes = [.json]
-        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            try backup.validate(for: snapshot)
+        } catch {
+            configurationMessage = "Backup unavailable. Refresh the keyboard and try again. \(error.localizedDescription)"
+            return
+        }
+        guard let url = destination(snapshot.product) else { return }
         do {
             let encoder = JSONEncoder()
             encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
@@ -527,6 +530,13 @@ final class AppModel: ObservableObject {
         } catch {
             configurationMessage = "Backup export failed: \(error.localizedDescription)"
         }
+    }
+
+    private static func backupDestination(product: String) -> URL? {
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = "\(product.replacingOccurrences(of: " ", with: "-"))-backup.json"
+        panel.allowedContentTypes = [.json]
+        return panel.runModal() == .OK ? panel.url : nil
     }
 
     func importBackup() {

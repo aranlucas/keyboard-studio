@@ -29,3 +29,24 @@ jobs:
 
       - name: Check the package, run tests, and verify release products
         run: make current
+
+  core:
+    if: ${{ github.event.pull_request.draft != true }}
+    name: Core tests on Linux
+    runs-on: ubuntu-latest
+    container: swift:6.2
+    timeout-minutes: 15
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install sqlite3 for the activity database test
+        run: apt-get update -qq && apt-get install -y -qq sqlite3
+
+      - name: Test the core package and scripted transport
+        run: swift test
+
+      - name: Check the protocol
+        run: swift run protocol-check

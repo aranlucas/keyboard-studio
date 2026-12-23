@@ -63,10 +63,12 @@ the configuration actor validates the complete plan and expected device identity
 verifies writes, and restores temporary status lighting. It reapplies the status
 lamp after flash succeeds; lamp failure is reported separately from save success.
 
-- Export a starting configuration from **Backup & Restore** before editing.
-  Export captures the currently staged values, so do this before making changes
-  if you need the original configuration. Password slots are excluded unless
-  loaded and explicitly included; keep backups containing secrets private.
+- **Backup & Restore → Export starting configuration** saves the first complete,
+  validated read per keyboard serial number since launch, without password slots.
+  Saves and refreshes leave it intact. Export before quitting to keep a copy.
+  After a partial read, refresh successfully before saving any changes.
+- **Export Backup** captures staged values. Password slots are excluded unless
+  loaded and explicitly included. Keep backups containing secrets private.
 - Import requires a connected keyboard and validates its identity and
   capabilities. Import only stages values; review each page before saving.
 - After an incomplete save, volatile settings may have changed. Refresh and

@@ -37,6 +37,13 @@ struct DeviceRefreshTests {
 }
 
 private final class SwappableHID: SayoHIDTransport {
+    let supportsStrings: Bool
+
+    init(supportsStrings: Bool = true) {
+        self.supportsStrings = supportsStrings
+    }
+
+    let nameBytes = OSAllocatedUnfairLock(initialState: [UInt8]())
     let lights = OSAllocatedUnfairLock(initialState: [UInt8: SayoLightingV2Configuration]())
     let serial = OSAllocatedUnfairLock<String?>(initialState: "A")
 
@@ -57,7 +64,7 @@ private final class SwappableHID: SayoHIDTransport {
     func transact(_ packet: SayoPacket, boundTo identity: DeviceIdentity) throws -> SayoPacket {
         switch packet.command {
         case 0:
-            return SayoPacket(command: 0, payload: [0, 1, 0, 1, 0, 0, 0, 0, 22, 8, 0x10, 0x0C])
+            return SayoPacket(command: 0, payload: [0, 1, 0, 1, 0, 0, 0, 0, 22, 8, 0x10] + (supportsStrings ? [0x0C] : []))
         case 0x0C:
             return SayoPacket(command: 0, payload: packet.payload + [0])
         case 0x10:
@@ -70,6 +77,11 @@ private final class SwappableHID: SayoHIDTransport {
             let light = lights.withLock { $0[number] }
             return SayoPacket(command: 0, payload: [0, number, light?.mode ?? 0] +
                 (light?.values ?? Array(repeating: 0, count: 9)))
+        case 4:
+            return SayoPacket(command: 0)
+        case 8 where packet.payload.first == 1:
+            nameBytes.withLock { $0 = Array(packet.payload.dropFirst()) }
+            return SayoPacket(command: 0)
         case 8 where packet.payload.first == 0:
             switch nameRead.withLock({ $0 }) {
             case .disconnect:
@@ -81,7 +93,7 @@ private final class SwappableHID: SayoHIDTransport {
             case .reject:
                 return SayoPacket(command: 1, payload: [])
             case .success:
-                return SayoPacket(command: 0, payload: [0])
+                return SayoPacket(command: 0, payload: [0] + nameBytes.withLock { $0 })
             }
         case 22 where packet.payload.first == 0:
             var header = [UInt8](repeating: 0, count: 16)
@@ -112,17 +124,58 @@ extension DeviceRefreshTests {
     }
 
     @Test @MainActor
+    func startingBackupSurvivesSaveAndRefresh() async throws {
+        let transport = SwappableHID()
+        let model = AppModel(deviceService: SayoDeviceService(transport: transport), startsAutomatically: false)
+        await model.refreshDevice()
+        var before = try exportedBackup(model)
+        model.editableDeviceName = "New name"
+        await model.saveDeviceName()
+        try #require(model.configurationMessage.contains("Device name saved"))
+        await model.refreshDevice()
+        try #require(model.editableDeviceName == "New name")
+        let original = try exportedBackup(model, starting: true)
+        try original.validate(for: #require(model.deviceSnapshot))
+        // The two exports can have different creation times.
+        before.createdAt = original.createdAt
+        #expect(original == before)
+    }
+
+    @Test @MainActor
+    func startingBackupWaitsForFullReadPerKeyboard() async throws {
+        // With no records after the name, a failed read can still look valid.
+        let transport = SwappableHID(supportsStrings: false)
+        let model = AppModel(deviceService: SayoDeviceService(transport: transport), startsAutomatically: false)
+        await model.refreshDevice()
+        transport.serial.withLock { $0 = "B" }
+        transport.nameRead.withLock { $0 = .reject }
+        await model.refreshDevice()
+        #expect(!model.hasStartingBackup)
+        transport.nameRead.withLock { $0 = .success }
+        transport.nameBytes.withLock { $0 = [66, 0, 0, 0] }
+        await model.refreshDevice()
+        let backup = try exportedBackup(model, starting: true)
+        #expect(backup.serialNumber == "B")
+        #expect(backup.deviceName == "B")
+        try backup.validate(for: #require(model.deviceSnapshot))
+    }
+
+    @Test @MainActor
     func completeBackupPassesImportValidation() async throws {
         let model = AppModel(deviceService: SayoDeviceService(transport: SwappableHID()), startsAutomatically: false)
         await model.refreshDevice()
         let snapshot = try #require(model.deviceSnapshot)
+        try exportedBackup(model).validate(for: snapshot)
+    }
+
+    @MainActor
+    private func exportedBackup(_ model: AppModel, starting: Bool = false) throws -> SayoDeviceBackup {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: url) }
-        model.exportBackup { _ in url }
+        model.exportBackup(starting: starting) { _ in url }
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
-        let backup = try decoder.decode(SayoDeviceBackup.self, from: Data(contentsOf: url))
-        try backup.validate(for: snapshot)
+        return try decoder.decode(SayoDeviceBackup.self, from: Data(contentsOf: url))
     }
 
     @Test(arguments: [true, false]) @MainActor

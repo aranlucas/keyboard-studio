@@ -442,6 +442,16 @@ struct BackupStudioView: View {
                     .padding(8)
                 }
 
+                GroupBox("Starting configuration") {
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text("The first complete read for this keyboard is kept until you quit, without password slots. Export it to keep a copy.")
+                            .foregroundStyle(.secondary)
+                        Button("Export starting configuration…") { model.exportBackup(starting: true) }
+                            .disabled(!model.canUseDevice || !model.hasStartingBackup)
+                    }
+                    .padding(8)
+                }
+
                 GroupBox("Restore") {
                     VStack(alignment: .leading, spacing: 12) {
                         Text("Import accepts files up to 1 MiB and validates the connected keyboard's product, serial, model, firmware, button layout, and advertised capabilities before staging. Nothing is written until you review the relevant page and press Save; imported scripts and passwords still deserve the same care as live device data.")

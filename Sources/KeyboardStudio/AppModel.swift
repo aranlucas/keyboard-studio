@@ -55,6 +55,7 @@ enum ScriptPreset: String, CaseIterable, Identifiable {
 }
 
 private struct ExtendedDeviceConfiguration: Equatable {
+    var loadedFully = false
     var lighting: [SayoLightingV2Configuration] = []
     var colorTables: [SayoIndexedRecord] = []
     var scriptSlots: [SayoNamedSlot] = []
@@ -72,6 +73,13 @@ final class AppModel: ObservableObject {
     @Published var deviceSnapshot: SayoDeviceSnapshot?
     @Published var editableButtons: [SayoButtonConfiguration]
     @Published private var extendedDeviceConfiguration = ExtendedDeviceConfiguration()
+    private var startingBackups: [String: SayoDeviceBackup] = [:]
+
+    var hasStartingBackup: Bool {
+        guard let snapshot = deviceSnapshot else { return false }
+        return startingBackups[snapshot.serialNumber] != nil
+    }
+
     @Published var secretsAreLoaded = false
     @Published var includeSecretsInBackup = false
     @Published var selectedPasswordSlot = 0
@@ -229,6 +237,12 @@ final class AppModel: ObservableObject {
             extendedDeviceConfiguration = configuration
             appliedLampFrame = nil
             editableButtons = snapshot.buttons
+            if configuration.loadedFully, startingBackups[snapshot.serialNumber] == nil {
+                let backup = stagedBackup(for: snapshot, passwords: nil)
+                if (try? backup.validate(for: snapshot)) != nil {
+                    startingBackups[snapshot.serialNumber] = backup
+                }
+            }
             selectedLayer = min(selectedLayer, max(0, availableLayerCount - 1))
             let version = snapshot.firmwareVersion.map { String(format: "0x%04X", $0) } ?? "unknown"
             deviceMessage = "Connected · firmware \(version) · \(snapshot.buttons.count) buttons"
@@ -493,12 +507,8 @@ final class AppModel: ObservableObject {
         configurationMessage = "\(template.title) staged for the script image. Save Scripts to write it."
     }
 
-    func exportBackup(destination: @MainActor (String) -> URL? = AppModel.backupDestination) {
-        guard let snapshot = deviceSnapshot else {
-            configurationMessage = "Connect the keyboard before creating a backup."
-            return
-        }
-        let backup = SayoDeviceBackup(
+    private func stagedBackup(for snapshot: SayoDeviceSnapshot, passwords: [SayoNamedSlot]?) -> SayoDeviceBackup {
+        SayoDeviceBackup(
             product: snapshot.product,
             serialNumber: snapshot.serialNumber,
             modelCode: snapshot.modelCode,
@@ -509,22 +519,39 @@ final class AppModel: ObservableObject {
             scriptNames: scriptSlots,
             scriptImage: scriptImage,
             deviceName: editableDeviceName,
-            passwords: includeSecretsInBackup && secretsAreLoaded ? passwordSlots : nil,
+            passwords: passwords,
             strings: stringSlots
         )
+    }
+
+    func exportBackup(starting: Bool = false, destination: @MainActor (String) -> URL? = AppModel.backupDestination) {
+        guard let snapshot = deviceSnapshot else {
+            configurationMessage = "Connect the keyboard before creating a backup."
+            return
+        }
+        let backup: SayoDeviceBackup
+        if starting {
+            guard let original = startingBackups[snapshot.serialNumber] else {
+                configurationMessage = "Refresh the keyboard to load a complete starting configuration."
+                return
+            }
+            backup = original
+        } else {
+            backup = stagedBackup(for: snapshot, passwords: includeSecretsInBackup && secretsAreLoaded ? passwordSlots : nil)
+        }
         do {
             try backup.validate(for: snapshot)
         } catch {
             configurationMessage = "Backup unavailable. Refresh the keyboard and try again. \(error.localizedDescription)"
             return
         }
-        guard let url = destination(snapshot.product) else { return }
+        guard let url = destination(starting ? snapshot.product + "-starting" : snapshot.product) else { return }
         do {
             let encoder = JSONEncoder()
             encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
             encoder.dateEncodingStrategy = .iso8601
             try writePrivateBackup(encoder.encode(backup), to: url)
-            configurationMessage = includeSecretsInBackup && secretsAreLoaded
+            configurationMessage = backup.passwords != nil
                 ? "Backup exported with password slots. Keep the file private."
                 : "Backup exported without password values."
         } catch {
@@ -875,6 +902,7 @@ final class AppModel: ObservableObject {
             if snapshot.supportedCommands.contains(0x0C) {
                 loadedConfiguration.stringSlots = try await deviceService.readIndexedRecords(command: 0x0C, limit: SayoO2LRecordBounds.strings)
             }
+            loadedConfiguration.loadedFully = true
             loadedConfiguration.message = "Loaded keys, lighting, palettes, scripts, strings, and device settings from the keyboard."
         } catch {
             loadedConfiguration.message = "The basic key map loaded, but an extended feature failed: \(error.localizedDescription)"

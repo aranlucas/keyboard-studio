@@ -986,17 +986,16 @@ final class AppModel: ObservableObject {
     private func flashHyperdeckColor(_ color: HyperdeckRGBColor) async {
         guard supportsRGBLighting, !hyperdeck.focusState.isRunning else { return }
         profileFlashTask?.cancel()
-        let previous = hyperdeckLampOverride
         let lampColor = CodexLampColor(red: color.red, green: color.green, blue: color.blue)
         let frame = CodexLampFrame(button1: lampColor, button2: lampColor)
         hyperdeckLampOverride = frame
-        await synchronizeCodexStatusLamp(force: true)
         profileFlashTask = Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(650))
             guard !Task.isCancelled, let self else { return }
-            self.hyperdeckLampOverride = previous
+            self.hyperdeckLampOverride = nil
             await self.synchronizeCodexStatusLamp(force: true)
         }
+        await synchronizeCodexStatusLamp(force: true)
     }
 
     private func updateFocusLamp(_ state: HyperdeckFocusState) async {
@@ -1009,13 +1008,13 @@ final class AppModel: ObservableObject {
             await synchronizeCodexStatusLamp()
         } else if state.remaining <= 0 {
             hyperdeckLampOverride = CodexLampFrame(button1: .off, button2: .attentionRed)
-            await synchronizeCodexStatusLamp(force: true)
             profileFlashTask = Task { [weak self] in
                 try? await Task.sleep(for: .seconds(2))
                 guard !Task.isCancelled, let self else { return }
                 self.hyperdeckLampOverride = nil
                 await self.synchronizeCodexStatusLamp(force: true)
             }
+            await synchronizeCodexStatusLamp(force: true)
         } else {
             hyperdeckLampOverride = nil
             await synchronizeCodexStatusLamp(force: true)

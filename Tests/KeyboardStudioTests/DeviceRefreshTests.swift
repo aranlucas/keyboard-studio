@@ -37,6 +37,7 @@ struct DeviceRefreshTests {
 }
 
 private final class SwappableHID: SayoHIDTransport {
+    let lights = OSAllocatedUnfairLock(initialState: [UInt8: SayoLightingV2Configuration]())
     let serial = OSAllocatedUnfairLock<String?>(initialState: "A")
 
     let access = OSAllocatedUnfairLock<SayoKeyboardAccessStatus>(initialState: .granted)
@@ -56,7 +57,17 @@ private final class SwappableHID: SayoHIDTransport {
     func transact(_ packet: SayoPacket, boundTo identity: DeviceIdentity) throws -> SayoPacket {
         switch packet.command {
         case 0:
-            return SayoPacket(command: 0, payload: [0, 1, 0, 1, 0, 0, 0, 0, 22, 8])
+            return SayoPacket(command: 0, payload: [0, 1, 0, 1, 0, 0, 0, 0, 22, 8, 0x10])
+        case 0x10:
+            let number = packet.payload[1]
+            if packet.payload.first == 1 {
+                let light = SayoLightingV2Configuration(number: number, mode: packet.payload[2],
+                                                       values: Array(packet.payload.dropFirst(3)))
+                lights.withLock { $0[number] = light }
+            }
+            let light = lights.withLock { $0[number] }
+            return SayoPacket(command: 0, payload: [0, number, light?.mode ?? 0] +
+                (light?.values ?? Array(repeating: 0, count: 9)))
         case 8 where packet.payload.first == 0:
             switch nameRead.withLock({ $0 }) {
             case .disconnect:
@@ -82,6 +93,27 @@ private final class SwappableHID: SayoHIDTransport {
 }
 
 extension DeviceRefreshTests {
+    @Test(arguments: [true, false]) @MainActor
+    func flashRestoresNormalLighting(afterFocus: Bool) async throws {
+        let transport = SwappableHID()
+        let model = AppModel(deviceService: SayoDeviceService(transport: transport), startsAutomatically: false)
+        await model.refreshDevice()
+        let normal = model.lightingConfigurations
+        try #require(normal.count >= 2)
+        if afterFocus {
+            await model.hyperdeck.onFocusChanged?(.init(total: 60, remaining: 0, isRunning: false, completedSessions: 1))
+        } else {
+            await model.hyperdeck.onRGB?(.purple)
+        }
+        #expect(transport.lights.withLock { $0[1]?.red } != 0)
+        await model.hyperdeck.onRGB?(.green)
+        #expect(transport.lights.withLock { $0[1]?.green } == HyperdeckRGBColor.green.green)
+        try await Task.sleep(for: .seconds(1))
+        for light in normal.prefix(2) {
+            #expect(transport.lights.withLock { $0[light.number] } == light)
+        }
+    }
+
     @Test(arguments: [true, false]) @MainActor
     func swapRequiresRefreshBeforeSaving(observeDisconnect: Bool) async throws {
         let transport = SwappableHID()

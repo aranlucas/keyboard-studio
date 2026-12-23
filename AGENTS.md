@@ -25,3 +25,9 @@ Before hand-writing general-purpose code, use a well-maintained library: activel
 - Protect observable contracts so tests survive behavior-preserving refactors.
 - Distinguish temporary development scaffolding from checks worth maintaining.
 - Never delete or weaken a failing test just to make the suite pass.
+
+## Local verification
+
+- On macOS with Xcode selected, run `make ci` from a checkout with at least two commits (`lint` compares against `HEAD^1`). A fresh run took about 30 seconds here. It scans tracked files for secrets, checks whitespace and the package graph, runs Clang analysis and Swift tests, builds release products and runs protocol assertions.
+- On Linux with Swift 6, run `swift test -j 2` then `swift run -c release protocol-check` for offline core tests and protocol assertions. Linux timing is unmeasured here. This skips the macOS app, its tests, live HID tools and the Makefile's static checks.
+- Neither set exercises real HID hardware or the interactive app.

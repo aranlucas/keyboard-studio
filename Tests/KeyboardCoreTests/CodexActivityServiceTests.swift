@@ -8,6 +8,25 @@ import Glibc
 @testable import KeyboardCore
 
 struct CodexActivityServiceTests {
+    @Test(arguments: [false, true])
+    func completionAcrossMultipleChunksHasPriorityOverOlderEvents(firstRecord: Bool) async throws {
+        let home = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let sessions = home.appendingPathComponent(".codex/sessions")
+        try FileManager.default.createDirectory(at: sessions, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: home) }
+
+        let started = #"{"type":"event_msg","payload":{"type":"task_started","started_at":1000}}"#
+        let padding = String(repeating: "x", count: 200_000)
+        let completed = #"{"type":"event_msg","payload":{"type":"task_complete","text":"\#(padding)","completed_at":1001}}"#
+        let prefix = firstRecord ? "" : started + "\n"
+        let rollout = prefix + completed + "\n" + #"{"type":"event_msg","payload":{"type":"task_started""#
+        try Data(rollout.utf8).write(to: sessions.appendingPathComponent("large.jsonl"))
+
+        let status = await CodexActivityService(homeDirectory: home).runtimeStatus()
+        #expect(status.activeTaskCount == 0)
+        #expect(status.lastCompletedAt == 1001)
+    }
+
     // A completion written in pieces must replace the cached started status.
     @Test
     func splitCompletionAcrossPollsUpdatesLifecycleCache() async throws {

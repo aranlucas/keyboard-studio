@@ -247,7 +247,10 @@ public actor CodexActivityService {
     ) -> CodexLifecycleEvent? {
         let chunkSize: UInt64 = 64 * 1024
         var offset = endOffset
-        var carriedLineSuffix = Data()
+        // Chunks arrive newest first. Keep fragments separate until we find
+        // the line boundary so a large record is never recopied on every read.
+        var fragments: [Data] = []
+        let newline = Data([0x0A])
 
         while offset > 0 {
             let startOffset = offset > chunkSize ? offset - chunkSize : 0
@@ -260,23 +263,24 @@ public actor CodexActivityService {
                 return nil
             }
 
-            var combined = chunk
-            combined.append(carriedLineSuffix)
-
-            if startOffset == 0 {
-                return decodeLastLifecycleEvent(from: combined)
-            }
-
-            if let firstNewline = combined.firstIndex(of: 0x0A) {
-                let completeLines = combined.suffix(from: combined.index(after: firstNewline))
-                if let event = decodeLastLifecycleEvent(from: Data(completeLines)) {
-                    return event
-                }
-                carriedLineSuffix = Data(combined[..<firstNewline])
-            } else {
-                carriedLineSuffix = combined
-            }
             offset = startOffset
+            let boundary = startOffset == 0 ? nil : chunk.range(of: newline)
+            if startOffset > 0 && boundary == nil {
+                fragments.append(chunk)
+                continue
+            }
+
+            var completeLines = Data(chunk[(boundary?.upperBound ?? chunk.startIndex)...])
+            for fragment in fragments.reversed() {
+                completeLines.append(fragment)
+            }
+            if let event = decodeLastLifecycleEvent(from: completeLines) {
+                return event
+            }
+            fragments.removeAll(keepingCapacity: true)
+            if let boundary {
+                fragments.append(chunk[..<boundary.lowerBound])
+            }
         }
 
         return nil

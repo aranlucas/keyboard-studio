@@ -435,9 +435,19 @@ struct BackupStudioView: View {
                             ? "Password values are excluded unless you opt in. Included files should be treated as secrets."
                             : "Load password slots from Text & Passwords before they can be included.")
                             .foregroundStyle(.secondary)
-                        Button("Export Backup…") { Task { await model.exportBackup() } }
+                        Button("Export Backup…") { model.exportBackup() }
                             .buttonStyle(.borderedProminent)
                             .disabled(!model.canUseDevice)
+                    }
+                    .padding(8)
+                }
+
+                GroupBox("Starting configuration") {
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text("The first complete read for this keyboard is kept until you quit, without password slots. Export it to keep a copy.")
+                            .foregroundStyle(.secondary)
+                        Button("Export starting configuration…") { model.exportBackup(starting: true) }
+                            .disabled(!model.canUseDevice || !model.hasStartingBackup)
                     }
                     .padding(8)
                 }

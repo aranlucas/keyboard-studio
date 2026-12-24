@@ -36,7 +36,7 @@ struct DeviceRefreshTests {
     }
 }
 
-private final class SwappableHID: SayoHIDTransport {
+final class SwappableHID: SayoHIDTransport {
     let supportsStrings: Bool
 
     init(supportsStrings: Bool = true) {

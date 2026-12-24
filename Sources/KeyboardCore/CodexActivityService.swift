@@ -229,43 +229,94 @@ public actor CodexActivityService {
             return cached.event
         }
 
-        // A writer can split a JSONL record across polls. Scan from the tail
-        // again on growth so the old EOF never becomes a false line boundary.
-        let event = Self.scanBackwardForLifecycleEvent(handle: handle, endOffset: endOffset)
-        lifecycleCache[cacheKey] = LifecycleCacheEntry(
-            identity: identity,
-            modifiedAt: modifiedAt,
-            fileSize: endOffset,
-            event: event
-        )
-        return event
+        // Records before the last newline are final, so an append only needs the
+        // bytes after it. The unterminated tail is reread on every change because
+        // a writer can split a JSONL record across polls.
+        do {
+            var resumeOffset: UInt64 = 0
+            var settledEvent: CodexLifecycleEvent?
+            if let cached = lifecycleCache[cacheKey], cached.identity == identity,
+               endOffset > cached.fileSize,
+               try Self.bytes(before: cached.settledOffset, in: handle) == cached.settledSuffix {
+                resumeOffset = cached.settledOffset
+                settledEvent = cached.settledEvent
+            }
+
+            let settledOffset = try Self.lastLineStart(in: handle, from: resumeOffset, to: endOffset)
+            settledEvent = try Self.scanBackwardForLifecycleEvent(
+                handle: handle, from: resumeOffset, to: settledOffset
+            ) ?? settledEvent
+            let event = try Self.scanBackwardForLifecycleEvent(
+                handle: handle, from: settledOffset, to: endOffset
+            ) ?? settledEvent
+            lifecycleCache[cacheKey] = LifecycleCacheEntry(
+                identity: identity,
+                modifiedAt: modifiedAt,
+                fileSize: endOffset,
+                event: event,
+                settledOffset: settledOffset,
+                settledEvent: settledEvent,
+                settledSuffix: try Self.bytes(before: settledOffset, in: handle)
+            )
+            return event
+        } catch {
+            // Never resume from a scan that did not finish.
+            lifecycleCache[cacheKey] = nil
+            return nil
+        }
     }
 
+    private static let chunkSize: UInt64 = 64 * 1024
+
+    private static func read(_ handle: FileHandle, from start: UInt64, to end: UInt64) throws -> Data {
+        guard end > start else { return Data() }
+        try handle.seek(toOffset: start)
+        let data = try handle.read(upToCount: Int(end - start)) ?? Data()
+        // The file shrank after its size was read.
+        guard data.count == Int(end - start) else { throw CocoaError(.fileReadCorruptFile) }
+        return data
+    }
+
+    /// Identifies the content before a resume point, so an in-place rewrite of
+    /// the same file is not mistaken for an append.
+    private static func bytes(before offset: UInt64, in handle: FileHandle) throws -> Data {
+        try read(handle, from: offset > 4096 ? offset - 4096 : 0, to: offset)
+    }
+
+    /// The offset after the last newline in the range, or its lower bound.
+    private static func lastLineStart(
+        in handle: FileHandle, from lowerBound: UInt64, to endOffset: UInt64
+    ) throws -> UInt64 {
+        var offset = endOffset
+        while offset > lowerBound {
+            let start = offset - min(chunkSize, offset - lowerBound)
+            let chunk = try read(handle, from: start, to: offset)
+            if let newline = chunk.lastIndex(of: 0x0A) {
+                return start + UInt64(newline - chunk.startIndex) + 1
+            }
+            offset = start
+        }
+        return lowerBound
+    }
+
+    /// `lowerBound` must be the start of a line.
     private static func scanBackwardForLifecycleEvent(
         handle: FileHandle,
-        endOffset: UInt64
-    ) -> CodexLifecycleEvent? {
-        let chunkSize: UInt64 = 64 * 1024
+        from lowerBound: UInt64,
+        to endOffset: UInt64
+    ) throws -> CodexLifecycleEvent? {
         var offset = endOffset
         // Chunks arrive newest first. Keep fragments separate until we find
         // the line boundary so a large record is never recopied on every read.
         var fragments: [Data] = []
         let newline = Data([0x0A])
 
-        while offset > 0 {
-            let startOffset = offset > chunkSize ? offset - chunkSize : 0
-            let length = Int(offset - startOffset)
-            let chunk: Data
-            do {
-                try handle.seek(toOffset: startOffset)
-                chunk = try handle.read(upToCount: length) ?? Data()
-            } catch {
-                return nil
-            }
-
+        while offset > lowerBound {
+            let startOffset = offset - min(chunkSize, offset - lowerBound)
+            let chunk = try read(handle, from: startOffset, to: offset)
             offset = startOffset
-            let boundary = startOffset == 0 ? nil : chunk.range(of: newline)
-            if startOffset > 0 && boundary == nil {
+            let boundary = startOffset == lowerBound ? nil : chunk.range(of: newline)
+            if startOffset > lowerBound && boundary == nil {
                 fragments.append(chunk)
                 continue
             }
@@ -306,6 +357,10 @@ private struct LifecycleCacheEntry: Sendable {
     let modifiedAt: Date
     let fileSize: UInt64
     let event: CodexLifecycleEvent?
+    /// Everything before this offset is newline-terminated and already scanned.
+    let settledOffset: UInt64
+    let settledEvent: CodexLifecycleEvent?
+    let settledSuffix: Data
 }
 
 public struct CodexLifecycleEvent: Equatable, Sendable {

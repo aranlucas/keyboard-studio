@@ -61,6 +61,59 @@ struct CodexActivityServiceTests {
         #expect(after.lastCompletedAt == 1001)
     }
 
+    // Appends must keep an older status until a newer event lands, and a longer
+    // rewrite of the same file must not be mistaken for an append.
+    @Test
+    func appendsKeepStatusAndInPlaceRewriteReplacesIt() async throws {
+        let home = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let sessions = home.appendingPathComponent(".codex/sessions")
+        try FileManager.default.createDirectory(at: sessions, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: home) }
+        let rollout = sessions.appendingPathComponent("long.jsonl")
+        let output = #"{"type":"response_item","payload":{"type":"message"}}"# + "\n"
+        let started = #"{"type":"event_msg","payload":{"type":"task_started","started_at":1000}}"# + "\n"
+        let completed = #"{"type":"event_msg","payload":{"type":"task_complete","completed_at":1001}}"# + "\n"
+        try Data((started + String(repeating: output, count: 3000)).utf8).write(to: rollout)
+
+        let handle = try FileHandle(forUpdating: rollout)
+        defer { try? handle.close() }
+        try handle.seekToEnd()
+        let service = CodexActivityService(homeDirectory: home)
+        #expect(await service.runtimeStatus().activeTaskCount == 1)
+        for _ in 0 ..< 2 {
+            try handle.write(contentsOf: Data(output.utf8))
+            #expect(await service.runtimeStatus().activeTaskCount == 1)
+        }
+        try handle.write(contentsOf: Data((completed + output).utf8))
+        #expect(await service.runtimeStatus() == CodexRuntimeStatus(lastCompletedAt: 1001))
+
+        let interrupted = #"{"type":"event_msg","payload":{"type":"turn_aborted","completed_at":1002}}"# + "\n"
+        try handle.truncate(atOffset: 0)
+        try handle.write(contentsOf: Data((interrupted + String(repeating: output + "\n", count: 4000)).utf8))
+        #expect(await service.runtimeStatus() == CodexRuntimeStatus(lastInterruptedAt: 1002))
+    }
+
+    // An event without its newline counts, but only until the line proves invalid.
+    @Test
+    func unterminatedEventIsNotKeptAfterItsLineChanges() async throws {
+        let home = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let sessions = home.appendingPathComponent(".codex/sessions")
+        try FileManager.default.createDirectory(at: sessions, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: home) }
+        let rollout = sessions.appendingPathComponent("tail.jsonl")
+        let started = #"{"type":"event_msg","payload":{"type":"task_started","started_at":1000}}"# + "\n"
+        let completed = #"{"type":"event_msg","payload":{"type":"task_complete","completed_at":1001}}"#
+        try Data((started + completed).utf8).write(to: rollout)
+        let service = CodexActivityService(homeDirectory: home)
+        #expect(await service.runtimeStatus() == CodexRuntimeStatus(lastCompletedAt: 1001))
+
+        let handle = try FileHandle(forWritingTo: rollout)
+        defer { try? handle.close() }
+        try handle.seekToEnd()
+        try handle.write(contentsOf: Data("garbage\n".utf8))
+        #expect(await service.runtimeStatus() == CodexRuntimeStatus(activeTaskCount: 1))
+    }
+
     // Real sqlite3, fixture-only database: exercise output larger than pipe capacity
     // and the empty-result convention without using any local Codex database.
     @Test

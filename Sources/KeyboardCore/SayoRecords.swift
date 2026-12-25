@@ -183,6 +183,14 @@ public struct SayoNamedSlot: Equatable, Codable, Sendable, Identifiable {
         self.name = name
         self.rawName = rawName
     }
+
+    /// An untouched name goes back as it was read. Its bytes may not be valid
+    /// text, and the readable form of such a name is longer and different.
+    var scriptNameBytes: [UInt8] {
+        let stored = rawName.prefix { $0 != 0 }
+        guard String(decoding: stored, as: UTF8.self).utf8.elementsEqual(name.utf8) else { return Array(name.utf8) }
+        return Array(stored.prefix(SayoSlotFormat.script.maximumNameBytes))
+    }
 }
 
 public struct SayoDeviceIdentityConfiguration: Equatable, Codable, Sendable {
@@ -210,7 +218,11 @@ enum SayoSlotFormat {
     var maximumRawNameBytes: Int { self == .script ? 32 : 58 }
 
     func encode(_ name: String) -> [UInt8] {
-        let bytes = Array(name.utf8.prefix(maximumNameBytes))
+        encode(Array(name.utf8))
+    }
+
+    func encode(_ name: [UInt8]) -> [UInt8] {
+        let bytes = Array(name.prefix(maximumNameBytes))
         switch self {
         case .script: return bytes + [UInt8](repeating: 0, count: maximumNameBytes - bytes.count)
         case .password: return bytes + [0]

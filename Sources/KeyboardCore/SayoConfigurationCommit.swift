@@ -54,7 +54,7 @@ public struct SayoConfigurationPlan: Equatable, Sendable {
         }
         // The keyboard would keep only the start of a longer name or password.
         for slot in scriptSlots {
-            try fits("name of script \(slot.number + 1)", slot.name.utf8.count, SayoSlotFormat.script.maximumNameBytes)
+            try fits("name of script \(slot.number + 1)", slot.scriptNameBytes.count, SayoSlotFormat.script.maximumNameBytes)
         }
         for slot in passwords {
             try fits("password", slot.name.utf8.count, SayoSlotFormat.password.maximumNameBytes)

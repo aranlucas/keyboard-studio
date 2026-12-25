@@ -4,6 +4,7 @@
 | --- | --- |
 | [device-name.md](device-name.md) | Rename the pad; a name that does not fit |
 | [text-slots.md](text-slots.md) | Save a one-key text; a text that does not fit |
+| [scripts.md](scripts.md) | Name a script; an unreadable name in the other slot |
 | [connection.md](connection.md) | Unplug, swap and lose access; reload with a page open |
 | [backups.md](backups.md) | Export the current and the starting configuration |
 

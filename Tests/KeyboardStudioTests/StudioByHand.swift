@@ -13,7 +13,7 @@ private let stepsFile = ProcessInfo.processInfo.environment["STUDIO_STEPS"]
 
 @MainActor
 private struct Studio {
-    let transport = SwappableHID()
+    let transport = SwappableHID(isFullPad: true)
     let model: AppModel
     let folder: URL
     var page = "device"
@@ -67,6 +67,7 @@ private struct Studio {
         case "device": await model.saveDeviceName()
         case "text": await model.saveStrings()
         case "lighting": await model.saveLighting()
+        case "scripts": await model.saveScripts()
         default: Issue.record("nothing to save on \(page)")
         }
     }
@@ -77,6 +78,7 @@ private struct Studio {
         case "denied": transport.access.withLock { $0 = .denied }
         case "allowed": transport.access.withLock { $0 = .granted }
         case "rejects-name": transport.nameRead.withLock { $0 = .reject }
+        case "cut-script-name": transport.scriptNames.withLock { $0[1] = [UInt8](repeating: 0x61, count: 31) + [0xC3] }
         case "answers": transport.nameRead.withLock { $0 = .success }
         default: transport.serial.withLock { $0 = state }
         }
@@ -97,7 +99,8 @@ private struct Studio {
         }
         let onPad = String(decoding: units.prefix { $0 != 0 }, as: UTF16.self)
         return "device=\(model.deviceMessage) | page=\(model.configurationMessage) | field=\(field?.stringValue ?? "none")"
-            + " | usable=\(model.canUseDevice) | name on pad=\(onPad)"
+            + " | usable=\(model.canUseDevice) | name on pad=\(onPad) | palettes=\(model.colorTables.count)"
+            + " | scripts=\(model.scriptSlots.map(\.name))"
     }
 }
 

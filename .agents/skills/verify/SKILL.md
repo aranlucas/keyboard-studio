@@ -20,7 +20,7 @@ Run everything from the repository root in one zsh or bash shell. You need macOS
 This builds a copy of your working tree, without ignored files and without any `.env*`, with a temporary home folder. The checkout and its `.build` stay untouched, and runs can go side by side. There is no server and no port.
 
 ```sh
-REPO=$PWD; RUN=$(mktemp -d) && RUN=$(cd "$RUN" && pwd -P) || RUN=; EVIDENCE=${VERIFY_EVIDENCE:-$(mktemp -d)}; COPY=$RUN/app CHECKED=
+REPO=$PWD; RUN=$(mktemp -d) && : > "$RUN/.verify-run" && RUN=$(cd "$RUN" && pwd -P) || RUN=; EVIDENCE=${VERIFY_EVIDENCE:-$(mktemp -d)}; COPY=$RUN/app CHECKED=
 printf 'RUN=%q EVIDENCE=%q\n' "$RUN" "$EVIDENCE"
 iso() { env -i PATH="$PATH" HOME="${RUN:?}/home" CFFIXED_USER_HOME="$RUN/home" TMPDIR="$RUN/tmp" "$@" < /dev/null; }
 files() { (cd "$REPO" && comm -23 <(git -c core.quotePath=false ls-files -co --exclude-standard | sort -u) <(git -c core.quotePath=false ls-files -d | sort -u) | grep -vE '(^|/)\.env'); }
@@ -84,7 +84,7 @@ Run this after every Launch, also a failed one. In a new shell, first paste the 
 ```sh
 ours() { [ -n "$RUN" ] && { pgrep -f "^($RUN/|[^ ]*(swift[a-z-]*|clang|ld) .*$RUN/)"; lsof -a -u "$(id -u)" -d cwd -Fpn 2> /dev/null | awk -v run="$RUN/" -v me=$$ '/^p/ { p = substr($0, 2) } /^n/ && index(substr($0, 2) "/", run) == 1 && p != me { print p }'; } | sort -u; }
 [ -d "${RUN:?}" ] && { ours | xargs kill 2> /dev/null; for i in $(seq 20); do [ -z "$(ours)" ] && break; sleep 0.5; done; ours | xargs kill -9 2> /dev/null; sleep 0.2; }
-if [ -z "$(ours)" ]; then rm -rf "${RUN:?}" && echo "all processes stopped"; else echo "STILL RUNNING:"; ours; fi; CHECKED=
+if [ -z "$(ours)" ]; then [ -f "${RUN:?}/.verify-run" ] && rm -rf "$RUN" && echo "all processes stopped"; else echo "STILL RUNNING:"; ours; fi; CHECKED=
 ls "$EVIDENCE"; echo "evidence: $EVIDENCE"; git --no-optional-locks status --short
 ```
 

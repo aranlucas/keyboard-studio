@@ -66,6 +66,7 @@ final class SwappableHID: SayoHIDTransport {
         case 0:
             return SayoPacket(command: 0, payload: [0, 1, 0, 1, 0, 0, 0, 0, 22, 8, 0x10] + (supportsStrings ? [0x0C] : []))
         case 0x0C:
+            if packet.payload.first == 1 { return SayoPacket(command: 0, payload: packet.payload) }
             return SayoPacket(command: 0, payload: packet.payload + [0])
         case 0x10:
             let number = packet.payload[1]
@@ -139,6 +140,43 @@ extension DeviceRefreshTests {
         // The two exports can have different creation times.
         before.createdAt = original.createdAt
         #expect(original == before)
+    }
+
+    @Test @MainActor
+    func tooLongDeviceNameIsRefusedAndKeptForEditing() async {
+        let transport = SwappableHID()
+        let model = AppModel(deviceService: SayoDeviceService(transport: transport), startsAutomatically: false)
+        await model.refreshDevice()
+        model.editableDeviceName = "Desk pad"
+        await model.saveDeviceName()
+        let saved = transport.nameBytes.withLock { $0 }
+        model.editableDeviceName = "Living room pad!"
+        await model.saveDeviceName()
+        #expect(model.configurationMessage.contains("not saved"))
+        #expect(model.configurationMessage.contains("15"))
+        #expect(model.editableDeviceName == "Living room pad!")
+        #expect(transport.nameBytes.withLock { $0 } == saved)
+        // The refusal must not block the next save.
+        model.editableDeviceName = "Living room pad"
+        await model.saveDeviceName()
+        #expect(model.configurationMessage.contains("Device name saved"))
+    }
+
+    @Test @MainActor
+    func shortenedTextIsReportedWhenSaved() async {
+        let model = AppModel(deviceService: SayoDeviceService(transport: SwappableHID()), startsAutomatically: false)
+        await model.refreshDevice()
+        // 27 letters and a two-byte one: 29 bytes, and the last letter must not be split.
+        model.setTextValue(String(repeating: "a", count: 27) + "é", for: 0)
+        #expect(model.configurationMessage.contains("28"))
+        // The text field repeats what it now shows.
+        model.setTextValue(String(repeating: "a", count: 27), for: 0)
+        await model.saveStrings()
+        #expect(model.textValue(for: 0) == String(repeating: "a", count: 27))
+        #expect(model.configurationMessage.contains("shortened"))
+        model.setTextValue("Hello", for: 0)
+        await model.saveStrings()
+        #expect(model.configurationMessage == "Text slot 1 saved and verified.")
     }
 
     @Test @MainActor

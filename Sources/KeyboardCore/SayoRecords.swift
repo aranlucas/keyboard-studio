@@ -111,6 +111,8 @@ public struct SayoIndexedRecord: Equatable, Codable, Sendable, Identifiable {
         self.values = values
     }
 
+    public static let maximumTextBytes = 28
+
     /// Firmware text records store UTF-8 bytes in pairs; bytes after the first
     /// 56 belong to the firmware and must survive text edits.
     public var textValue: String {
@@ -129,7 +131,12 @@ public struct SayoIndexedRecord: Equatable, Codable, Sendable, Identifiable {
             return String(decoding: bytes, as: UTF8.self)
         }
         set {
-            let bytes = Array(newValue.utf8.prefix(28))
+            var bytes: [UInt8] = []
+            // Leave out whole characters, never half of one.
+            for character in newValue {
+                guard bytes.count + character.utf8.count <= Self.maximumTextBytes else { break }
+                bytes += character.utf8
+            }
             let encoded = bytes.flatMap { [UInt8(0), $0] }
             let tail = Array(values.dropFirst(56))
             values = encoded + [UInt8](repeating: 0, count: 56 - encoded.count) + tail

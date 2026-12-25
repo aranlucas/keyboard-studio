@@ -74,6 +74,8 @@ final class AppModel: ObservableObject {
     @Published var editableButtons: [SayoButtonConfiguration]
     @Published private var extendedDeviceConfiguration = ExtendedDeviceConfiguration()
     private var startingBackups: [String: SayoDeviceBackup] = [:]
+    /// Text slots whose last edit did not fit.
+    private var shortenedText: Set<Int> = []
 
     var hasStartingBackup: Bool {
         guard let snapshot = deviceSnapshot else { return false }
@@ -222,6 +224,7 @@ final class AppModel: ObservableObject {
         // Explicit refresh discards staged state, including secrets and export
         // consent, before a different device or a failed read can reuse it.
         extendedDeviceConfiguration = ExtendedDeviceConfiguration()
+        shortenedText = []
         secretsAreLoaded = false
         includeSecretsInBackup = false
 
@@ -460,7 +463,15 @@ final class AppModel: ObservableObject {
 
     func setTextValue(_ text: String, for recordIndex: Int) {
         guard stringSlots.indices.contains(recordIndex) else { return }
+        // A text field reports the shortened text back once it loses focus.
+        guard stringSlots[recordIndex].textValue != text else { return }
         stringSlots[recordIndex].textValue = text
+        if stringSlots[recordIndex].textValue == text {
+            shortenedText.remove(recordIndex)
+        } else {
+            shortenedText.insert(recordIndex)
+            configurationMessage = "Text slot \(recordIndex + 1) holds \(SayoIndexedRecord.maximumTextBytes) characters. The rest was left out."
+        }
     }
 
     func saveStrings() async {
@@ -475,7 +486,9 @@ final class AppModel: ObservableObject {
             let index = selectedStringSlot
             let verified = try await commit(SayoConfigurationPlan(strings: [stringSlots[index]]))
             stringSlots[index] = verified.strings[0]
-            configurationMessage = "Text slot \(index + 1) saved and verified."
+            configurationMessage = shortenedText.remove(index) == nil
+                ? "Text slot \(index + 1) saved and verified."
+                : "Text slot \(index + 1) saved and verified, shortened to “\(verified.strings[0].textValue)”."
         } catch {
             configurationMessage = "Text slots were not saved: \(error.localizedDescription)"
         }
@@ -599,6 +612,7 @@ final class AppModel: ObservableObject {
             if extendedDeviceConfiguration != importedConfiguration {
                 extendedDeviceConfiguration = importedConfiguration
             }
+            shortenedText = []
         } catch {
             configurationMessage = "Backup import failed: \(error.localizedDescription)"
         }

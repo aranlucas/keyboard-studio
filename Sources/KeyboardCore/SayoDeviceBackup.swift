@@ -3,6 +3,7 @@ import Foundation
 public struct SayoDeviceBackup: Equatable, Codable, Sendable {
     public static let formatIdentifier = "Keyboard Studio SayoDevice Backup 1.0"
     public static let maximumScriptImageBytes = 8192
+    static let maximumDeviceNameUnits = 15
 
     public var format: String
     public var createdAt: Date
@@ -133,8 +134,8 @@ public struct SayoDeviceBackup: Equatable, Codable, Sendable {
             supportedCommands: supportedCommands,
             expectedCount: supportedCommands.contains(0x0C) ? SayoO2LRecordBounds.strings : 0
         )
-        guard deviceName.utf16.count <= 15 else {
-            throw SayoProtocolError.invalidBackup("device name is longer than 15 UTF-16 code units")
+        guard deviceName.utf16.count <= Self.maximumDeviceNameUnits else {
+            throw SayoProtocolError.invalidBackup("device name is longer than \(Self.maximumDeviceNameUnits) UTF-16 code units")
         }
         guard deviceName.isEmpty || supportedCommands.contains(0x08) else {
             throw SayoProtocolError.invalidBackup("backup contains a device name unsupported by this keyboard")

@@ -52,11 +52,27 @@ public struct SayoConfigurationPlan: Equatable, Sendable {
                 throw SayoProtocolError.invalidPacket("named-slot number is outside the UInt8 range")
             }
         }
+        // The keyboard would keep only the start of a longer name or password.
+        for slot in scriptSlots {
+            try fits("name of script \(slot.number + 1)", slot.name.utf8.count, SayoSlotFormat.script.maximumNameBytes)
+        }
+        for slot in passwords {
+            try fits("password", slot.name.utf8.count, SayoSlotFormat.password.maximumNameBytes)
+        }
+        if let deviceName {
+            try fits("name", deviceName.utf16.count, SayoDeviceBackup.maximumDeviceNameUnits)
+        }
         if let scriptImage {
             let requiredBytes = scriptImage.count + (scriptImage.last == 0xFF ? 0 : 2)
             guard requiredBytes <= SayoDeviceBackup.maximumScriptImageBytes else {
                 throw SayoProtocolError.invalidPacket("script image leaves no room for the required terminator")
             }
+        }
+    }
+
+    private func fits(_ item: String, _ length: Int, _ limit: Int) throws {
+        guard length <= limit else {
+            throw SayoProtocolError.tooLong(item: item, length: length, limit: limit)
         }
     }
 

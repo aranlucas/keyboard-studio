@@ -5,6 +5,7 @@ public enum SayoProtocolError: Error, LocalizedError, Equatable {
     case invalidBackup(String)
     case deviceRejected(command: UInt8, code: UInt8)
     case unsupportedConfiguration
+    case tooLong(item: String, length: Int, limit: Int)
 
     public var errorDescription: String? {
         switch self {
@@ -16,6 +17,8 @@ public enum SayoProtocolError: Error, LocalizedError, Equatable {
             "The keyboard rejected command \(command) with code \(code)."
         case .unsupportedConfiguration:
             "This firmware does not expose a supported button-mapping command."
+        case let .tooLong(item, length, limit):
+            "The \(item) needs \(length) characters and the keyboard holds \(limit). Accented letters and emoji can count as more than one."
         }
     }
 }

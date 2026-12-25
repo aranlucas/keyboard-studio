@@ -175,6 +175,11 @@ struct SayoConfigurationCommitTests {
         SayoConfigurationPlan(colorTables: [SayoIndexedRecord(number: 0, mode: 0, values: [1])],
                               strings: [SayoIndexedRecord(number: -1, mode: 0, values: [])]),
         SayoConfigurationPlan(scriptSlots: [SayoNamedSlot(number: 256, name: "Invalid", rawName: [])]),
+        // One more than the keyboard holds: it would save the start and report success.
+        SayoConfigurationPlan(deviceName: String(repeating: "a", count: 16)),
+        SayoConfigurationPlan(deviceName: String(repeating: "😀", count: 8)),
+        SayoConfigurationPlan(scriptSlots: [SayoNamedSlot(number: 0, name: String(repeating: "a", count: 33), rawName: [])]),
+        SayoConfigurationPlan(passwords: [SayoNamedSlot(number: 0, name: String(repeating: "a", count: 58), rawName: [])]),
     ])
     func malformedPlansSendNoPackets(_ plan: SayoConfigurationPlan) async throws {
         let transport = ScriptedHID()
@@ -184,6 +189,20 @@ struct SayoConfigurationCommitTests {
             try await service.commitConfiguration(plan, expectedDevice: snapshot)
         }
         #expect(transport.inspect().requests.count == before)
+    }
+
+    @Test
+    func longestNamesSaveInFull() async throws {
+        let (service, snapshot) = try await selected(ScriptedHID())
+        let script = String(repeating: "s", count: 32), password = String(repeating: "p", count: 57)
+        let result = try await service.commitConfiguration(SayoConfigurationPlan(
+            scriptSlots: [SayoNamedSlot(number: 0, name: script, rawName: [])],
+            passwords: [SayoNamedSlot(number: 0, name: password, rawName: [])],
+            deviceName: "123456789012345"
+        ), expectedDevice: snapshot)
+        #expect(result.verified.scriptSlots.first?.name == script)
+        #expect(result.verified.passwords.first?.name == password)
+        #expect(result.verified.deviceName == "123456789012345")
     }
 
     @Test

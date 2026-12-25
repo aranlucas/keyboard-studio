@@ -44,7 +44,7 @@ draw unplugged
 STEPS
 ```
 
-3. Reload and unplug with each page open. The app keeps running: four lines per page, and no `Fatal error`.
+3. Reload and unplug with each page open. The app keeps running: four lines per page, and no `Fatal error`. Before the unplug, each line says `palettes=6` and shows two script names.
 
 ```sh
 for page in lighting text scripts device backups hyperdeck; do printf 'page %s\nrefresh\npad unplugged\nrefresh\ndraw empty-%s\n' $page $page | studio; done

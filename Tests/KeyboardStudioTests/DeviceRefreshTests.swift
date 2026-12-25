@@ -40,8 +40,15 @@ struct DeviceRefreshTests {
 final class SwappableHID: SayoHIDTransport {
     let supportsStrings: Bool
 
-    init(supportsStrings: Bool = true) {
+    /// The pad also has palettes, script names and a script image, as an O2L has.
+    let isFullPad: Bool
+    let palettes = OSAllocatedUnfairLock(initialState: [UInt8: [UInt8]]())
+    let scriptNames = OSAllocatedUnfairLock(initialState: [UInt8: [UInt8]]())
+    let scriptImage = OSAllocatedUnfairLock(initialState: [UInt8](arrayLiteral: 1, 2, 0xFF, 0xFF))
+
+    init(supportsStrings: Bool = true, isFullPad: Bool = false) {
         self.supportsStrings = supportsStrings
+        self.isFullPad = isFullPad
     }
 
     let nameBytes = OSAllocatedUnfairLock(initialState: [UInt8]())
@@ -65,10 +72,31 @@ final class SwappableHID: SayoHIDTransport {
     func transact(_ packet: SayoPacket, boundTo identity: DeviceIdentity) throws -> SayoPacket {
         switch packet.command {
         case 0:
-            return SayoPacket(command: 0, payload: [0, 1, 0, 1, 0, 0, 0, 0, 22, 8, 0x10] + (supportsStrings ? [0x0C] : []))
+            return SayoPacket(command: 0, payload: [0, 1, 0, 1, 0, 0, 0, 0, 22, 8, 0x10] + (supportsStrings ? [0x0C] : [])
+                + (isFullPad ? [0x11, 0xF1, 0xF0] : []))
         case 0x0C:
             if packet.payload.first == 1 { return SayoPacket(command: 0, payload: packet.payload) }
             return SayoPacket(command: 0, payload: packet.payload + [0])
+        case 0x11 where isFullPad:
+            let number = packet.payload[1]
+            if packet.payload.first == 1 { palettes.withLock { $0[number] = Array(packet.payload.dropFirst(2)) } }
+            let palette = palettes.withLock { $0[number] } ?? [0] + Array(repeating: 40 * (number + 1), count: 57)
+            return SayoPacket(command: 0, payload: [0, number] + palette)
+        case 0xF1 where isFullPad:
+            let number = packet.payload[1]
+            if packet.payload.first == 1 { scriptNames.withLock { $0[number] = Array(packet.payload.dropFirst(2)) } }
+            return SayoPacket(command: 0, payload: [0, number] + (scriptNames.withLock { $0[number] } ?? Array(repeating: 0, count: 32)))
+        case 0xF0 where isFullPad:
+            let address = Int(packet.payload[0]) << 8 | Int(packet.payload[1])
+            let bytes = Array(packet.payload.dropFirst(2))
+            return scriptImage.withLock { image in
+                guard !bytes.isEmpty else {
+                    return SayoPacket(command: 0, payload: Array(image.dropFirst(address).prefix(SayoPacket.maximumPayloadLength)))
+                }
+                image += [UInt8](repeating: 0, count: max(0, address + bytes.count - image.count))
+                image.replaceSubrange(address ..< address + bytes.count, with: bytes)
+                return SayoPacket(command: 0)
+            }
         case 0x10:
             let number = packet.payload[1]
             if packet.payload.first == 1 {

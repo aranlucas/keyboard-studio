@@ -66,6 +66,7 @@ final class SwappableHID: SayoHIDTransport {
         case 0:
             return SayoPacket(command: 0, payload: [0, 1, 0, 1, 0, 0, 0, 0, 22, 8, 0x10] + (supportsStrings ? [0x0C] : []))
         case 0x0C:
+            if packet.payload.first == 1 { return SayoPacket(command: 0, payload: packet.payload) }
             return SayoPacket(command: 0, payload: packet.payload + [0])
         case 0x10:
             let number = packet.payload[1]

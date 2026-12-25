@@ -202,7 +202,7 @@ public actor SayoDeviceService {
             for slot in plan.scriptSlots {
                 let echoed = try writeNamedSlot(command: 0xF1, slot: slot)
                 guard echoed.number == slot.number,
-                      Array(echoed.rawName.prefix(32)) == SayoSlotFormat.script.encode(slot.name)
+                      Array(echoed.rawName.prefix(32)) == SayoSlotFormat.script.encode(slot.scriptNameBytes)
                 else { throw SayoProtocolError.invalidPacket("script name did not verify after writing") }
                 verified.scriptSlots.append(echoed)
                 verifiedCount += 1
@@ -425,7 +425,7 @@ public actor SayoDeviceService {
         guard let number = UInt8(exactly: slot.number) else {
             throw SayoProtocolError.invalidPacket("named-slot number is outside the UInt8 range")
         }
-        let padded = SayoSlotFormat.script.encode(slot.name)
+        let padded = SayoSlotFormat.script.encode(slot.scriptNameBytes)
         let response = try transact(SayoPacket(command: command, payload: [1, number] + padded))
         guard response.command == 0 else {
             throw SayoProtocolError.deviceRejected(command: command, code: response.command)

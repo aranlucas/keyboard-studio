@@ -205,6 +205,23 @@ struct SayoConfigurationCommitTests {
         #expect(result.verified.deviceName == "123456789012345")
     }
 
+    /// Earlier versions cut long names in the middle of a letter.
+    @Test(arguments: [
+        [UInt8](repeating: 0x61, count: 31) + [0xC3],
+        Array(String(repeating: "\u{5B57}", count: 11).utf8.prefix(32)),
+        [0xC4, 0xE3, 0xBA, 0xC3] + [UInt8](repeating: 0, count: 28),
+    ])
+    func untouchedUnreadableNameDoesNotBlockTheOtherScript(_ stored: [UInt8]) async throws {
+        let (service, snapshot) = try await selected(ScriptedHID())
+        let untouched = SayoNamedSlot(
+            number: 0, name: String(decoding: stored.prefix { $0 != 0 }, as: UTF8.self), rawName: stored)
+        let result = try await service.commitConfiguration(SayoConfigurationPlan(
+            scriptSlots: [untouched, SayoNamedSlot(number: 1, name: "New name", rawName: [])]
+        ), expectedDevice: snapshot)
+        #expect(result.verified.scriptSlots.first?.rawName == stored)
+        #expect(result.verified.scriptSlots.last?.name == "New name")
+    }
+
     @Test
     func failedRefreshKeepsTheOriginalLampBaselineForRetry() async throws {
         let transport = ScriptedHID()

@@ -2,6 +2,16 @@ import AppKit
 import KeyboardCore
 import SwiftUI
 
+private extension Binding {
+    /// One row of a list that a refresh can empty while the row is still on screen.
+    func row<Row>(_ index: Int, orEmpty empty: Row) -> Binding<Row> where Value == [Row], Row: Sendable {
+        Binding<Row>(
+            get: { wrappedValue.indices.contains(index) ? wrappedValue[index] : empty },
+            set: { if wrappedValue.indices.contains(index) { wrappedValue[index] = $0 } }
+        )
+    }
+}
+
 struct LightingStudioView: View {
     @ObservedObject var model: AppModel
 
@@ -59,7 +69,7 @@ private struct LightingCard: View {
     let index: Int
 
     private var configuration: Binding<SayoLightingV2Configuration> {
-        $model.lightingConfigurations[index]
+        $model.lightingConfigurations.row(index, orEmpty: .init(number: UInt8(clamping: index), mode: 0, values: []))
     }
 
     var body: some View {
@@ -171,6 +181,7 @@ private struct PaletteRow: View {
     private func colorBinding(_ colorIndex: Int) -> Binding<Color> {
         Binding(
             get: {
+                guard model.colorTables.indices.contains(tableIndex) else { return .black }
                 let values = model.colorTables[tableIndex].values
                 let offset = 1 + colorIndex * 3
                 guard values.count > offset + 2 else { return .black }
@@ -183,7 +194,8 @@ private struct PaletteRow: View {
             set: { color in
                 guard let converted = NSColor(color).usingColorSpace(.deviceRGB) else { return }
                 let offset = 1 + colorIndex * 3
-                guard model.colorTables[tableIndex].values.count > offset + 2 else { return }
+                guard model.colorTables.indices.contains(tableIndex),
+                      model.colorTables[tableIndex].values.count > offset + 2 else { return }
                 model.colorTables[tableIndex].values[offset] = UInt8(clamping: Int(converted.redComponent * 255))
                 model.colorTables[tableIndex].values[offset + 1] = UInt8(clamping: Int(converted.greenComponent * 255))
                 model.colorTables[tableIndex].values[offset + 2] = UInt8(clamping: Int(converted.blueComponent * 255))

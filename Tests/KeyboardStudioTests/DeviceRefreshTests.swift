@@ -1,5 +1,6 @@
 import Foundation
 import os
+import SwiftUI
 import Testing
 @testable import KeyboardCore
 @testable import KeyboardStudio
@@ -292,6 +293,29 @@ extension DeviceRefreshTests {
         #expect(model.deviceSnapshot?.serialNumber == "A")
         #expect(model.canUseDevice)
         #expect(model.configurationMessage.contains("extended feature failed"))
+    }
+}
+
+extension DeviceRefreshTests {
+    // Refresh empties the lists while the page is open. A row that still reads
+    // its old index then ends the app.
+    @Test(arguments: ["effects", "palettes"]) @MainActor
+    func refreshWithLightingOpenKeepsTheAppRunning(rows: String) async throws {
+        let model = AppModel(deviceService: SayoDeviceService(transport: SwappableHID()), startsAutomatically: false)
+        await model.refreshDevice()
+        if rows == "palettes" {
+            model.lightingConfigurations = []
+            model.colorTables = [SayoIndexedRecord(number: 0, mode: 0, values: Array(repeating: 9, count: 57))]
+        }
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 980, height: 900), styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = NSHostingView(rootView: LightingStudioView(model: model))
+        window.contentView?.layoutSubtreeIfNeeded()
+        try await Task.sleep(for: .milliseconds(300))
+        await model.refreshDevice()
+        window.contentView?.layoutSubtreeIfNeeded()
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(model.canUseDevice)
     }
 }
 

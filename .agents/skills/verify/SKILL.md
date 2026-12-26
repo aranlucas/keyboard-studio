@@ -20,17 +20,21 @@ Run everything from the repository root in one zsh or bash shell. You need macOS
 This builds a copy of your working tree, without ignored files and without any `.env*`, with a temporary home folder. The checkout and its `.build` stay untouched, and runs can go side by side. There is no server and no port.
 
 ```sh
-REPO=$PWD; RUN=$(mktemp -d) && : > "$RUN/.verify-run" && RUN=$(cd "$RUN" && pwd -P) || RUN=; EVIDENCE=${VERIFY_EVIDENCE:-$(mktemp -d)}; COPY=$RUN/app CHECKED=
-printf 'RUN=%q EVIDENCE=%q\n' "$RUN" "$EVIDENCE"
-iso() { env -i PATH="$PATH" HOME="${RUN:?}/home" CFFIXED_USER_HOME="$RUN/home" TMPDIR="$RUN/tmp" "$@" < /dev/null; }
+REPO=$PWD; CHECKED=; KEY=; PROOF=; EVIDENCE=${VERIFY_EVIDENCE:-$(mktemp -d)}
+mkdir -p "$EVIDENCE" && EVIDENCE=$(cd "$EVIDENCE" && pwd -P) && PROOF=$(stat -f '%d:%i' "$EVIDENCE") &&
+  RUN=$(mktemp -d) && RUN=$(cd "$RUN" && pwd -P) && printf '%s\n' "$RUN" > "$RUN/.verify-run" &&
+  KEY=$(stat -f '%d:%i' "$RUN/.verify-run") && : > "$RUN/children" || RUN=
+COPY=$RUN/app
+printf 'RUN=%q KEY=%q EVIDENCE=%q PROOF=%q\n' "$RUN" "$KEY" "$EVIDENCE" "$PROOF"
+iso() ( cd "${RUN:?}" && exec env -i PATH="$PATH" HOME="$RUN/home" CFFIXED_USER_HOME="$RUN/home" TMPDIR="$RUN/tmp" /bin/sh -c 'echo $$ >> children && exec env "$@"' sh "$@" < /dev/null )
 files() { (cd "$REPO" && comm -23 <(git -c core.quotePath=false ls-files -co --exclude-standard | sort -u) <(git -c core.quotePath=false ls-files -d | sort -u) | grep -vE '(^|/)\.env'); }
 sums() { files | (cd "$REPO" && tr '\n' '\0' | xargs -0 shasum 2> /dev/null); }
 built() { find "$BIN/KeyboardStudioTests.xctest" "$BIN/protocol-check" -type f -perm -100 -exec shasum {} +; }
 launch() {
   [ -n "$RUN" ] && mkdir -p "$RUN/home" "$RUN/tmp" "$COPY" "$EVIDENCE" || return 1
   SUMS=$(sums); files | tar -C "$REPO" -cf "$RUN/copy.tar" -T - && tar -xf "$RUN/copy.tar" -C "$COPY" || return 1
-  iso swift build --package-path "$COPY" --build-tests > "$EVIDENCE/build.log" 2>&1 && iso swift build --package-path "$COPY" --product protocol-check >> "$EVIDENCE/build.log" 2>&1 || return 1
-  BIN=$(iso swift build --package-path "$COPY" --show-bin-path) && BUILT=$(built)
+  iso swift build -j 2 --package-path "$COPY" --build-tests > "$EVIDENCE/build.log" 2>&1 && iso swift build -j 2 --package-path "$COPY" --product protocol-check >> "$EVIDENCE/build.log" 2>&1 || return 1
+  BIN=$(iso swift build -j 2 --package-path "$COPY" --show-bin-path) && BUILT=$(built)
 }
 launch; echo "launch $?"
 ```
@@ -82,13 +86,54 @@ Pictures, backups and `steps.log` go in `$EVIDENCE`, outside the repository. Ope
 Run this after every Launch, also a failed one. In a new shell, first paste the `RUN=` line that Launch printed.
 
 ```sh
-ours() { [ -n "$RUN" ] && { pgrep -f "^($RUN/|[^ ]*(swift[a-z-]*|clang|ld) .*$RUN/)"; lsof -a -u "$(id -u)" -d cwd -Fpn 2> /dev/null | awk -v run="$RUN/" -v me=$$ '/^p/ { p = substr($0, 2) } /^n/ && index(substr($0, 2) "/", run) == 1 && p != me { print p }'; } | sort -u; }
-[ -d "${RUN:?}" ] && { ours | xargs kill 2> /dev/null; for i in $(seq 20); do [ -z "$(ours)" ] && break; sleep 0.5; done; ours | xargs kill -9 2> /dev/null; sleep 0.2; }
-if [ -z "$(ours)" ]; then [ -f "${RUN:?}/.verify-run" ] && rm -rf "$RUN" && echo "all processes stopped"; else echo "STILL RUNNING:"; ours; fi; CHECKED=
-ls "$EVIDENCE"; echo "evidence: $EVIDENCE"; git --no-optional-locks status --short
+owned() {
+  [ -n "$KEY" ] && [ -n "$PROOF" ] && [ "$RUN" = "$(cd "${RUN:?}" && pwd -P)" ] &&
+    [ "$EVIDENCE" = "$(cd "${EVIDENCE:?}" && pwd -P)" ] && [ "$(stat -f '%d:%i' "$EVIDENCE")" = "$PROOF" ] &&
+    [ -f "$RUN/.verify-run" ] && [ ! -L "$RUN/.verify-run" ] && [ "$(cat "$RUN/.verify-run")" = "$RUN" ] &&
+    [ "$(stat -f '%d:%i' "$RUN/.verify-run")" = "$KEY" ] && [ -f "$RUN/children" ] && [ ! -L "$RUN/children" ]
+}
+pending() (
+  set -o pipefail
+  uid=$(id -u) || exit 1
+  export RUN
+  {
+    pgrep -a -u "$uid" '.*' || exit 1
+    echo commands
+    ps -ww -ax -o pid=,args= || exit 1
+    echo folders
+    lsof -a -u "$uid" -d cwd -Fpn || exit 1
+  } | awk -v me=$$ '
+    BEGIN { r=ENVIRON["RUN"] "/" }
+    /^commands$/ { section=1; next }
+    /^folders$/ { section=2; next }
+    !section { if ($0 !~ /^[1-9][0-9]*$/) exit 1; live[$1]=1; next }
+    section==1 {
+      if (NF<2 || $1 !~ /^[1-9][0-9]*$/) exit 1
+      cmd[$1]=1
+      if (index($2,r)==1 || ($2 ~ /(^|\/)(swift[a-z-]*|clang|ld)$/ && index($0," " r))) exit 1
+      next
+    }
+    /^p/ { p=substr($0,2) }
+    /^n\// { cwd[p]=1; if (index($0 "/", "n" r)==1) exit 1 }
+    END {
+      if (!live[me] || !cmd[me] || !cwd[me]) exit 1
+      for (p in live) if (!cmd[p] || !cwd[p]) print p
+    }' && cat "$RUN/children"
+)
+clean_up() (
+  owned && ids=$(pending) || exit 1
+  while read -r pid; do
+    [ -n "$pid" ] || continue
+    [[ "$pid" =~ ^[1-9][0-9]*$ ]] || exit 1
+    if kill -0 "$pid" 2>/dev/null; then echo "Still active or missing from inventory: $pid"; exit 1; fi
+  done <<< "$ids"
+  owned && rm -rf "${RUN:?}" && echo "all processes stopped"
+)
+CHECKED=
+clean_up && ls "$EVIDENCE" && echo "evidence: $EVIDENCE" && git --no-optional-locks status --short
 ```
 
-Expect `all processes stopped`. If something is `STILL RUNNING`, run the block again. It finds processes by the run's own unique folder, so it also works after a crash or after Ctrl-C. Keep `$EVIDENCE`. The checkout must show only your own changes.
+Expect `all processes stopped`. After Ctrl-Z, use `jobs -l` to identify the suspended verification job, then bring that job to the foreground with `fg` and cancel with Ctrl-C. Cleanup never signals a process. If a tool or observer is still using the folder, wait for it to exit. If the run details or process listings cannot be verified, restore them and retry. Keep `$EVIDENCE`.
 
 ## Report
 

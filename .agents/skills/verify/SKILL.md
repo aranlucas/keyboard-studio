@@ -20,17 +20,19 @@ Run everything from the repository root in one zsh or bash shell. You need macOS
 This builds a copy of your working tree, without ignored files and without any `.env*`, with a temporary home folder. The checkout and its `.build` stay untouched, and runs can go side by side. There is no server and no port.
 
 ```sh
-REPO=$PWD; RUN=$(mktemp -d) && : > "$RUN/.verify-run" && RUN=$(cd "$RUN" && pwd -P) || RUN=; EVIDENCE=${VERIFY_EVIDENCE:-$(mktemp -d)}; COPY=$RUN/app CHECKED=
-printf 'RUN=%q EVIDENCE=%q\n' "$RUN" "$EVIDENCE"
-iso() { env -i PATH="$PATH" HOME="${RUN:?}/home" CFFIXED_USER_HOME="$RUN/home" TMPDIR="$RUN/tmp" "$@" < /dev/null; }
+REPO=$PWD; CHECKED=; KEY=; EVIDENCE=${VERIFY_EVIDENCE:-$(mktemp -d)}
+RUN=$(mktemp -d) && RUN=$(cd "$RUN" && pwd -P) && printf '%s\n' "$RUN" > "$RUN/.verify-run" && KEY=$(stat -f '%d:%i' "$RUN/.verify-run") || RUN=
+COPY=$RUN/app
+printf 'RUN=%q KEY=%q EVIDENCE=%q\n' "$RUN" "$KEY" "$EVIDENCE"
+iso() ( cd "${RUN:?}" && exec env -i PATH="$PATH" HOME="$RUN/home" CFFIXED_USER_HOME="$RUN/home" TMPDIR="$RUN/tmp" "$@" < /dev/null )
 files() { (cd "$REPO" && comm -23 <(git -c core.quotePath=false ls-files -co --exclude-standard | sort -u) <(git -c core.quotePath=false ls-files -d | sort -u) | grep -vE '(^|/)\.env'); }
 sums() { files | (cd "$REPO" && tr '\n' '\0' | xargs -0 shasum 2> /dev/null); }
 built() { find "$BIN/KeyboardStudioTests.xctest" "$BIN/protocol-check" -type f -perm -100 -exec shasum {} +; }
 launch() {
   [ -n "$RUN" ] && mkdir -p "$RUN/home" "$RUN/tmp" "$COPY" "$EVIDENCE" || return 1
   SUMS=$(sums); files | tar -C "$REPO" -cf "$RUN/copy.tar" -T - && tar -xf "$RUN/copy.tar" -C "$COPY" || return 1
-  iso swift build --package-path "$COPY" --build-tests > "$EVIDENCE/build.log" 2>&1 && iso swift build --package-path "$COPY" --product protocol-check >> "$EVIDENCE/build.log" 2>&1 || return 1
-  BIN=$(iso swift build --package-path "$COPY" --show-bin-path) && BUILT=$(built)
+  iso swift build -j 2 --package-path "$COPY" --build-tests > "$EVIDENCE/build.log" 2>&1 && iso swift build -j 2 --package-path "$COPY" --product protocol-check >> "$EVIDENCE/build.log" 2>&1 || return 1
+  BIN=$(iso swift build -j 2 --package-path "$COPY" --show-bin-path) && BUILT=$(built)
 }
 launch; echo "launch $?"
 ```
@@ -82,13 +84,43 @@ Pictures, backups and `steps.log` go in `$EVIDENCE`, outside the repository. Ope
 Run this after every Launch, also a failed one. In a new shell, first paste the `RUN=` line that Launch printed.
 
 ```sh
-ours() { [ -n "$RUN" ] && { pgrep -f "^($RUN/|[^ ]*(swift[a-z-]*|clang|ld) .*$RUN/)"; lsof -a -u "$(id -u)" -d cwd -Fpn 2> /dev/null | awk -v run="$RUN/" -v me=$$ '/^p/ { p = substr($0, 2) } /^n/ && index(substr($0, 2) "/", run) == 1 && p != me { print p }'; } | sort -u; }
-[ -d "${RUN:?}" ] && { ours | xargs kill 2> /dev/null; for i in $(seq 20); do [ -z "$(ours)" ] && break; sleep 0.5; done; ours | xargs kill -9 2> /dev/null; sleep 0.2; }
-if [ -z "$(ours)" ]; then [ -f "${RUN:?}/.verify-run" ] && rm -rf "$RUN" && echo "all processes stopped"; else echo "STILL RUNNING:"; ours; fi; CHECKED=
-ls "$EVIDENCE"; echo "evidence: $EVIDENCE"; git --no-optional-locks status --short
+owned() {
+  [ -n "$KEY" ] && [ -n "$RUN" ] && [ "$RUN" = "$(cd "$RUN" && pwd -P)" ] &&
+    [ -f "$RUN/.verify-run" ] && [ ! -L "$RUN/.verify-run" ] && [ "$(cat "$RUN/.verify-run")" = "$RUN" ] &&
+    [ "$(stat -f '%d:%i' "$RUN/.verify-run")" = "$KEY" ]
+}
+ours() (
+  set -o pipefail
+  uid=$(id -u) || exit 1
+  export RUN
+  ps -ww -U "$uid" -o pid=,args= | awk -v me=$$ '
+    BEGIN { r = ENVIRON["RUN"] "/" }
+    $1 == me { seen=1; next }
+    $1 !~ /^[1-9][0-9]*$/ { exit 1 }
+    { p=$1; sub(/^ *[0-9]+ +/, "") }
+    index($0,r)==1 || ($1 ~ /(^|\/)(swift[a-z-]*|clang|ld)$/ && index($0," " r)) { print p }
+    END { if (!seen) exit 1 }' || exit 1
+  lsof -a -u "$uid" -d cwd -Fpn | awk -v me=$$ '
+    /^p/ { p=substr($0,2); if (p !~ /^[1-9][0-9]*$/) exit 1 }
+    /^n/ && p==me { seen=1 }
+    /^n/ && p!=me && index($0 "/", "n" ENVIRON["RUN"] "/")==1 { print p }
+    END { if (!seen) exit 1 }'
+)
+clean_up() (
+  set -o pipefail
+  for signal in TERM KILL check; do
+    owned && ids=$(ours | sort -u) && owned || exit 1
+    if [ -z "$ids" ]; then rm -rf "${RUN:?}" && echo "all processes stopped"; exit $?; fi
+    [ "$signal" != check ] || { echo "STILL RUNNING: $ids"; exit 1; }
+    printf '%s\n' "$ids" | xargs kill -"$signal"
+    sleep 1
+  done
+)
+CHECKED=
+clean_up && ls "$EVIDENCE" && echo "evidence: $EVIDENCE" && git --no-optional-locks status --short
 ```
 
-Expect `all processes stopped`. If something is `STILL RUNNING`, run the block again. It finds processes by the run's own unique folder, so it also works after a crash or after Ctrl-C. Keep `$EVIDENCE`. The checkout must show only your own changes.
+Expect `all processes stopped`. After Ctrl-Z, use `fg` and Ctrl-C to cancel the suspended job before cleanup. If ownership or either process listing cannot be verified, cleanup stops. Restore the original run details or tools and retry. Keep `$EVIDENCE`. The checkout must show only your own changes.
 
 ## Report
 

@@ -11,6 +11,8 @@ It is hardware-specific, not a general-purpose keyboard remapper.
 
 Device scripts are stored on the keyboard. Keyboard Studio does not execute shell scripts from the device. Input Monitoring is used only to connect to and configure the SayoDevice; the app registers dedicated F13/F16 hot keys rather than inspecting arbitrary keystrokes.
 
+![Translucent keycaps and a knurled rotary knob on a dark workbench.](docs/images/cover.jpg)
+
 ## Requirements
 
 - macOS 14 or later.

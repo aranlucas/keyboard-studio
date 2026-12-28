@@ -191,9 +191,10 @@ public struct SayoDeviceBackup: Equatable, Codable, Sendable {
             throw SayoProtocolError.invalidBackup("too many \(name) slots")
         }
         guard slots.enumerated().allSatisfy({ index, slot in
-            slot.number == index
-                && slot.name.utf8.count <= format.maximumNameBytes
-                && slot.rawName.count <= format.maximumRawNameBytes
+            guard slot.number == index, slot.rawName.count <= format.maximumRawNameBytes else { return false }
+            // Match the write path: replacement characters can make an untouched script name look too long.
+            let byteCount = format == .script ? slot.scriptNameBytes.count : slot.name.utf8.count
+            return byteCount <= format.maximumNameBytes
         }) else {
             throw SayoProtocolError.invalidBackup("a \(name) slot has an invalid shape")
         }

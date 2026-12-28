@@ -235,6 +235,26 @@ extension DeviceRefreshTests {
         try exportedBackup(model).validate(for: snapshot)
     }
 
+    @Test @MainActor
+    func truncatedScriptNameSurvivesStartingAndEditedBackups() async throws {
+        UserDefaults.standard.register(defaults: [StudioPreferences.statusLampEnabledKey: StudioPreferences.defaultStatusLampEnabled])
+        let transport = SwappableHID(isFullPad: true)
+        // Older versions cut script names halfway through a UTF-8 character.
+        let stored = [UInt8](repeating: 0x61, count: 31) + [0xC3]
+        transport.scriptNames.withLock { $0[1] = stored }
+        let model = AppModel(deviceService: SayoDeviceService(transport: transport), startsAutomatically: false)
+        await model.refreshDevice()
+        let snapshot = try #require(model.deviceSnapshot)
+        try #require(model.hasStartingBackup)
+        model.scriptSlots[0].name = "New name"
+        for starting in [true, false] {
+            let backup = try exportedBackup(model, starting: starting)
+            try backup.validate(for: snapshot)
+            #expect(backup.scriptNames[0].name == (starting ? "" : "New name"))
+            #expect(backup.scriptNames[1].rawName == stored)
+        }
+    }
+
     @MainActor
     private func exportedBackup(_ model: AppModel, starting: Bool = false) throws -> SayoDeviceBackup {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)

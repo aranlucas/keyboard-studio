@@ -163,6 +163,25 @@ struct SayoBackupValidationTests {
     }
 
     @Test
+    func scriptBackupChecksBothStoredBytesAndEditedNames() throws {
+        var device = snapshot
+        device.supportedCommands = [0xF1]
+        var candidate = backup
+        let stored = [UInt8](repeating: 0x61, count: 31) + [0xC3]
+        candidate.scriptNames = [
+            SayoNamedSlot(number: 0, name: String(decoding: stored, as: UTF8.self), rawName: stored),
+            SayoNamedSlot(number: 1, name: "", rawName: []),
+        ]
+        try candidate.validate(for: device)
+
+        candidate.scriptNames[0].name = String(repeating: "b", count: 33)
+        #expect(throws: SayoProtocolError.self) { try candidate.validate(for: device) }
+        candidate.scriptNames[0].name = "Short"
+        candidate.scriptNames[0].rawName.append(0)
+        #expect(throws: SayoProtocolError.self) { try candidate.validate(for: device) }
+    }
+
+    @Test
     func backupRejectsDataForUnsupportedCommands() {
         var invalid = backup
         invalid.scriptImage = [0x11, 0x04, 0xFF]

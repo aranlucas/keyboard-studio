@@ -322,8 +322,8 @@ private struct HyperdeckProfileEditor: View {
 
     private var profileColorBinding: Binding<Color> {
         Binding(
-            get: { Color(red: Double(draft.profile.color.red) / 255, green: Double(draft.profile.color.green) / 255, blue: Double(draft.profile.color.blue) / 255) },
-            set: { draft.profile.color = $0.hyperdeckRGB }
+            get: { Color(draft.profile.color) },
+            set: { draft.profile.color = $0.hyperdeckRGB ?? .purple }
         )
     }
 }
@@ -477,11 +477,8 @@ private struct HyperdeckRecipeEditor: View {
 
     private func stepColorBinding(_ index: Int) -> Binding<Color> {
         Binding(
-            get: {
-                let color = draft.recipe.steps[index].color
-                return Color(red: Double(color.red) / 255, green: Double(color.green) / 255, blue: Double(color.blue) / 255)
-            },
-            set: { draft.recipe.steps[index].color = $0.hyperdeckRGB }
+            get: { Color(draft.recipe.steps[index].color) },
+            set: { draft.recipe.steps[index].color = $0.hyperdeckRGB ?? .purple }
         )
     }
 
@@ -655,9 +652,13 @@ private struct HyperdeckLogView: View {
     }
 }
 
-private extension Color {
-    var hyperdeckRGB: HyperdeckRGBColor {
-        guard let color = NSColor(self).usingColorSpace(.deviceRGB) else { return .purple }
+extension Color {
+    init(_ color: HyperdeckRGBColor) {
+        self.init(red: Double(color.red) / 255, green: Double(color.green) / 255, blue: Double(color.blue) / 255)
+    }
+
+    var hyperdeckRGB: HyperdeckRGBColor? {
+        guard let color = NSColor(self).usingColorSpace(.deviceRGB) else { return nil }
         return HyperdeckRGBColor(
             red: UInt8(clamping: Int(color.redComponent * 255)),
             green: UInt8(clamping: Int(color.greenComponent * 255)),

@@ -141,19 +141,13 @@ private struct LightingCard: View {
             get: {
                 let values = configuration.wrappedValue.values
                 guard values.count >= 6 else { return .black }
-                return Color(
-                    red: Double(values[3]) / 255,
-                    green: Double(values[4]) / 255,
-                    blue: Double(values[5]) / 255
-                )
+                return Color(HyperdeckRGBColor(red: values[3], green: values[4], blue: values[5]))
             },
             set: { color in
-                guard let converted = NSColor(color).usingColorSpace(.deviceRGB) else { return }
+                guard let rgb = color.hyperdeckRGB else { return }
                 var updated = configuration.wrappedValue
                 guard updated.values.count >= 6 else { return }
-                updated.values[3] = UInt8(clamping: Int(converted.redComponent * 255))
-                updated.values[4] = UInt8(clamping: Int(converted.greenComponent * 255))
-                updated.values[5] = UInt8(clamping: Int(converted.blueComponent * 255))
+                updated.values.replaceSubrange(3 ..< 6, with: [rgb.red, rgb.green, rgb.blue])
                 configuration.wrappedValue = updated
             }
         )
@@ -185,20 +179,14 @@ private struct PaletteRow: View {
                 let values = model.colorTables[tableIndex].values
                 let offset = 1 + colorIndex * 3
                 guard values.count > offset + 2 else { return .black }
-                return Color(
-                    red: Double(values[offset]) / 255,
-                    green: Double(values[offset + 1]) / 255,
-                    blue: Double(values[offset + 2]) / 255
-                )
+                return Color(HyperdeckRGBColor(red: values[offset], green: values[offset + 1], blue: values[offset + 2]))
             },
             set: { color in
-                guard let converted = NSColor(color).usingColorSpace(.deviceRGB) else { return }
+                guard let rgb = color.hyperdeckRGB else { return }
                 let offset = 1 + colorIndex * 3
                 guard model.colorTables.indices.contains(tableIndex),
                       model.colorTables[tableIndex].values.count > offset + 2 else { return }
-                model.colorTables[tableIndex].values[offset] = UInt8(clamping: Int(converted.redComponent * 255))
-                model.colorTables[tableIndex].values[offset + 1] = UInt8(clamping: Int(converted.greenComponent * 255))
-                model.colorTables[tableIndex].values[offset + 2] = UInt8(clamping: Int(converted.blueComponent * 255))
+                model.colorTables[tableIndex].values.replaceSubrange(offset ..< offset + 3, with: [rgb.red, rgb.green, rgb.blue])
             }
         )
     }

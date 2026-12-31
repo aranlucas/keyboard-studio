@@ -14,19 +14,14 @@ struct CodexDeckPress: Identifiable {
     let detail: String
 }
 
-private struct CodexLampColor: Equatable {
-    let red: UInt8
-    let green: UInt8
-    let blue: UInt8
-
-    static let off = CodexLampColor(red: 0, green: 0, blue: 0)
-    static let workingBlue = CodexLampColor(red: 0, green: 104, blue: 255)
-    static let attentionRed = CodexLampColor(red: 255, green: 24, blue: 48)
+private extension HyperdeckRGBColor {
+    static let off = Self(red: 0, green: 0, blue: 0)
+    static let attentionRed = Self(red: 255, green: 24, blue: 48)
 }
 
 private struct CodexLampFrame: Equatable {
-    let button1: CodexLampColor
-    let button2: CodexLampColor
+    let button1: HyperdeckRGBColor
+    let button2: HyperdeckRGBColor
 
     static let off = CodexLampFrame(button1: .off, button2: .off)
 
@@ -374,46 +369,44 @@ final class AppModel: ObservableObject {
         }
     }
 
+    private func saveConfiguration(failure: String, _ write: () async throws -> Void) async {
+        isSaving = true
+        defer { isSaving = false }
+        do {
+            try await write()
+        } catch {
+            configurationMessage = "\(failure): \(error.localizedDescription)"
+        }
+    }
+
     func saveLighting() async {
         guard !isSaving, !isLoadingDevice else { return }
         guard supportsRGBLighting else {
             configurationMessage = "This firmware does not advertise Lighting v2."
             return
         }
-        isSaving = true
-        defer { isSaving = false }
-        do {
+        await saveConfiguration(failure: "Lighting was not saved") {
             let verified = try await commit(SayoConfigurationPlan(lighting: lightingConfigurations))
             lightingConfigurations = verified.lighting
             configurationMessage = "Lighting effects saved to flash and verified."
-        } catch {
-            configurationMessage = "Lighting was not saved: \(error.localizedDescription)"
         }
     }
 
     func saveColorTables() async {
         guard !isSaving, !isLoadingDevice else { return }
-        isSaving = true
-        defer { isSaving = false }
-        do {
+        await saveConfiguration(failure: "Color tables were not saved") {
             let verified = try await commit(SayoConfigurationPlan(colorTables: colorTables))
             colorTables = verified.colorTables
             configurationMessage = "All six color tables were saved and verified."
-        } catch {
-            configurationMessage = "Color tables were not saved: \(error.localizedDescription)"
         }
     }
 
     func saveDeviceName() async {
         guard !isSaving, !isLoadingDevice else { return }
-        isSaving = true
-        defer { isSaving = false }
-        do {
+        await saveConfiguration(failure: "Device name was not saved") {
             let verified = try await commit(SayoConfigurationPlan(deviceName: editableDeviceName))
             editableDeviceName = verified.deviceName ?? editableDeviceName
             configurationMessage = "Device name saved. Reconnect the keyboard if macOS still shows the old name."
-        } catch {
-            configurationMessage = "Device name was not saved: \(error.localizedDescription)"
         }
     }
 
@@ -444,15 +437,11 @@ final class AppModel: ObservableObject {
             configurationMessage = "Select a password slot before saving."
             return
         }
-        isSaving = true
-        defer { isSaving = false }
-        do {
+        await saveConfiguration(failure: "Passwords were not saved") {
             let index = selectedPasswordSlot
             let verified = try await commit(SayoConfigurationPlan(passwords: [passwordSlots[index]]))
             passwordSlots[index] = verified.passwords[0]
             configurationMessage = "Password slot \(index + 1) saved and read back."
-        } catch {
-            configurationMessage = "Passwords were not saved: \(error.localizedDescription)"
         }
     }
 
@@ -480,30 +469,22 @@ final class AppModel: ObservableObject {
             configurationMessage = "Select a text slot before saving."
             return
         }
-        isSaving = true
-        defer { isSaving = false }
-        do {
+        await saveConfiguration(failure: "Text slots were not saved") {
             let index = selectedStringSlot
             let verified = try await commit(SayoConfigurationPlan(strings: [stringSlots[index]]))
             stringSlots[index] = verified.strings[0]
             configurationMessage = shortenedText.remove(index) == nil
                 ? "Text slot \(index + 1) saved and verified."
                 : "Text slot \(index + 1) saved and verified, shortened to “\(verified.strings[0].textValue)”."
-        } catch {
-            configurationMessage = "Text slots were not saved: \(error.localizedDescription)"
         }
     }
 
     func saveScripts() async {
         guard !isSaving, !isLoadingDevice else { return }
-        isSaving = true
-        defer { isSaving = false }
-        do {
+        await saveConfiguration(failure: "Scripts were not saved") {
             let verified = try await commit(SayoConfigurationPlan(scriptSlots: scriptSlots, scriptImage: scriptImage))
             scriptSlots = verified.scriptSlots
             configurationMessage = "Script names and bytecode saved and verified."
-        } catch {
-            configurationMessage = "Scripts were not saved: \(error.localizedDescription)"
         }
     }
 
@@ -746,14 +727,10 @@ final class AppModel: ObservableObject {
 
     func openCodex() {
         let workspace = NSWorkspace.shared
-        if let url = workspace.urlForApplication(withBundleIdentifier: "com.openai.codex") {
+        let url = workspace.urlForApplication(withBundleIdentifier: "com.openai.codex")
+            ?? URL(filePath: "/Applications/Codex.app")
+        if FileManager.default.fileExists(atPath: url.path) {
             workspace.openApplication(at: url, configuration: .init())
-            deckMessage = "Codex brought forward. Press Button 2 when you are caught up."
-            return
-        }
-        let fallback = URL(filePath: "/Applications/Codex.app")
-        if FileManager.default.fileExists(atPath: fallback.path) {
-            workspace.openApplication(at: fallback, configuration: .init())
             deckMessage = "Codex brought forward. Press Button 2 when you are caught up."
         } else {
             activityMessage = "Codex.app was not found in Applications."
@@ -821,7 +798,7 @@ final class AppModel: ObservableObject {
             return
         }
         do {
-            let preview = CodexLampFrame(button1: .workingBlue, button2: .attentionRed)
+            let preview = CodexLampFrame(button1: .blue, button2: .attentionRed)
             try await deviceService.setStatusFrame(preview.statusLights, expectedDevice: snapshot)
             appliedLampFrame = preview
             deckMessage = "Status lamp preview: Button 1 is working blue; Button 2 is attention red."
@@ -926,16 +903,21 @@ final class AppModel: ObservableObject {
 
     private func deliverNotification(for activity: CodexActivity) async {
         guard alertsAuthorized else { return }
-        let content = UNMutableNotificationContent()
-        content.title = activity.compactSummary ?? "Codex task updated"
-        content.body = activity.summary
-        content.sound = .default
-        let request = UNNotificationRequest(
+        await postNotification(
             identifier: "codex-\(activity.threadID)-\(activity.updatedAt)",
-            content: content,
-            trigger: nil
+            title: activity.compactSummary ?? "Codex task updated",
+            body: activity.summary
         )
-        try? await UNUserNotificationCenter.current().add(request)
+    }
+
+    private func postNotification(identifier: String, title: String, body: String) async {
+        let content = UNMutableNotificationContent()
+        content.title = title
+        content.body = body
+        content.sound = .default
+        try? await UNUserNotificationCenter.current().add(
+            UNNotificationRequest(identifier: identifier, content: content, trigger: nil)
+        )
     }
 
     private func refreshNotificationAuthorizationStatus() async {
@@ -973,7 +955,7 @@ final class AppModel: ObservableObject {
         let enabled = UserDefaults.standard.bool(forKey: StudioPreferences.statusLampEnabledKey)
         let desiredFrame = hyperdeckLampOverride ?? (enabled
             ? CodexLampFrame(
-                button1: activeCodexTaskCount > 0 ? .workingBlue : .off,
+                button1: activeCodexTaskCount > 0 ? .blue : .off,
                 button2: hasCodexAttentionWaiting ? .attentionRed : .off
             )
             : .off)
@@ -1024,23 +1006,13 @@ final class AppModel: ObservableObject {
             activityMessage = "Notification action skipped because macOS alerts are not enabled."
             return
         }
-        let content = UNMutableNotificationContent()
-        content.title = title
-        content.body = body
-        content.sound = .default
-        try? await UNUserNotificationCenter.current().add(UNNotificationRequest(
-            identifier: "hyperdeck-\(UUID().uuidString)",
-            content: content,
-            trigger: nil
-        ))
+        await postNotification(identifier: "hyperdeck-\(UUID().uuidString)", title: title, body: body)
     }
 
     private func flashHyperdeckColor(_ color: HyperdeckRGBColor) async {
         guard supportsRGBLighting, !hyperdeck.focusState.isRunning else { return }
         profileFlashTask?.cancel()
-        let lampColor = CodexLampColor(red: color.red, green: color.green, blue: color.blue)
-        let frame = CodexLampFrame(button1: lampColor, button2: lampColor)
-        hyperdeckLampOverride = frame
+        hyperdeckLampOverride = CodexLampFrame(button1: color, button2: color)
         profileFlashTask = Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(650))
             guard !Task.isCancelled, let self else { return }
@@ -1053,10 +1025,7 @@ final class AppModel: ObservableObject {
     private func updateFocusLamp(_ state: HyperdeckFocusState) async {
         profileFlashTask?.cancel()
         if state.isRunning {
-            let color: CodexLampColor = state.remaining <= 60
-                ? CodexLampColor(red: 255, green: 150, blue: 32)
-                : CodexLampColor(red: 44, green: 210, blue: 120)
-            hyperdeckLampOverride = CodexLampFrame(button1: color, button2: .off)
+            hyperdeckLampOverride = CodexLampFrame(button1: state.remaining <= 60 ? .orange : .green, button2: .off)
             await synchronizeCodexStatusLamp()
         } else if state.remaining <= 0 {
             hyperdeckLampOverride = CodexLampFrame(button1: .off, button2: .attentionRed)

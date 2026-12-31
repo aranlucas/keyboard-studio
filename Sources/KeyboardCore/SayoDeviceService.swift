@@ -320,10 +320,7 @@ public actor SayoDeviceService {
     }
 
     public func readLightingV2(number: UInt8) throws -> SayoLightingV2Configuration {
-        let response = try transact(SayoPacket(command: 0x10, payload: [0, number]))
-        guard response.command == 0 else {
-            throw SayoProtocolError.deviceRejected(command: 0x10, code: response.command)
-        }
+        let response = try accepted(SayoPacket(command: 0x10, payload: [0, number]))
         let decoded = try SayoLightingV2Configuration.decode(response)
         guard decoded.number == number else {
             throw SayoProtocolError.invalidPacket("Lighting v2 read returned the wrong light number")
@@ -361,10 +358,7 @@ public actor SayoDeviceService {
     }
 
     public func readDeviceName() throws -> String {
-        let response = try transact(SayoPacket(command: 0x08, payload: [0]))
-        guard response.command == 0 else {
-            throw SayoProtocolError.deviceRejected(command: 0x08, code: response.command)
-        }
+        let response = try accepted(SayoPacket(command: 0x08, payload: [0]))
         let bytes = Array(response.payload.dropFirst())
         return decodeUTF16CString(bytes)
     }
@@ -379,18 +373,12 @@ public actor SayoDeviceService {
             encoded.append(UInt8((unit >> 8) & 0xFF))
         }
         encoded += [UInt8](repeating: 0, count: max(0, 30 - encoded.count))
-        let response = try transact(SayoPacket(command: 0x08, payload: [1] + encoded + [0]))
-        guard response.command == 0 else {
-            throw SayoProtocolError.deviceRejected(command: 0x08, code: response.command)
-        }
+        _ = try accepted(SayoPacket(command: 0x08, payload: [1] + encoded + [0]))
         return try readDeviceName()
     }
 
     public func readDeviceIdentityConfiguration() throws -> SayoDeviceIdentityConfiguration {
-        let response = try transact(SayoPacket(command: 0xFE))
-        guard response.command == 0 else {
-            throw SayoProtocolError.deviceRejected(command: 0xFE, code: response.command)
-        }
+        let response = try accepted(SayoPacket(command: 0xFE))
         guard response.payload.count >= 4 else {
             throw SayoProtocolError.invalidPacket("device identity response is shorter than four bytes")
         }
@@ -426,10 +414,7 @@ public actor SayoDeviceService {
             throw SayoProtocolError.invalidPacket("named-slot number is outside the UInt8 range")
         }
         let padded = SayoSlotFormat.script.encode(slot.scriptNameBytes)
-        let response = try transact(SayoPacket(command: command, payload: [1, number] + padded))
-        guard response.command == 0 else {
-            throw SayoProtocolError.deviceRejected(command: command, code: response.command)
-        }
+        let response = try accepted(SayoPacket(command: command, payload: [1, number] + padded))
         guard response.payload.count >= 2 else {
             throw SayoProtocolError.invalidPacket("named-slot write response is shorter than two bytes")
         }
@@ -452,10 +437,7 @@ public actor SayoDeviceService {
             throw SayoProtocolError.invalidPacket("password-slot number is outside the UInt8 range")
         }
         let encoded = SayoSlotFormat.password.encode(slot.name)
-        let response = try transact(SayoPacket(command: 0x0B, payload: [1, number] + encoded))
-        guard response.command == 0 else {
-            throw SayoProtocolError.deviceRejected(command: 0x0B, code: response.command)
-        }
+        _ = try accepted(SayoPacket(command: 0x0B, payload: [1, number] + encoded))
         return try readPasswordSlots(limit: slot.number + 1).last
             .unwrap(or: SayoProtocolError.invalidPacket("password slot did not read back after writing"))
     }
@@ -478,10 +460,7 @@ public actor SayoDeviceService {
             let count = min(54, bytes.count - address)
             let payload = [UInt8((address >> 8) & 0xFF), UInt8(address & 0xFF)]
                 + Array(bytes[address ..< address + count])
-            let response = try transact(SayoPacket(command: 0xF0, payload: payload))
-            guard response.command == 0 else {
-                throw SayoProtocolError.deviceRejected(command: 0xF0, code: response.command)
-            }
+            _ = try accepted(SayoPacket(command: 0xF0, payload: payload))
             address += count
         }
         let readBack = try readRawScriptImage(maximumBytes: max(64, bytes.count + 64))
@@ -493,10 +472,7 @@ public actor SayoDeviceService {
 
     private func flashConfiguration() throws {
         _ = try requireSelectedDevice()
-        let response = try transact(SayoPacket(command: 4, payload: [0x72, 0x96]))
-        guard response.command == 0 else {
-            throw SayoProtocolError.deviceRejected(command: 4, code: response.command)
-        }
+        _ = try accepted(SayoPacket(command: 4, payload: [0x72, 0x96]))
     }
 
     public func readRawScriptImage(maximumBytes: Int = 8192) throws -> [UInt8] {
@@ -529,10 +505,7 @@ public actor SayoDeviceService {
         _ configuration: SayoLightingV2Configuration
     ) throws -> SayoLightingV2Configuration {
         _ = try requireSelectedDevice()
-        let response = try transact(configuration.writePacket())
-        guard response.command == 0 else {
-            throw SayoProtocolError.deviceRejected(command: 0x10, code: response.command)
-        }
+        let response = try accepted(configuration.writePacket())
         let echoed = try SayoLightingV2Configuration.decode(response)
         guard echoed == configuration else {
             throw SayoProtocolError.invalidPacket("Lighting v2 write response did not echo the requested values")
@@ -572,6 +545,14 @@ public actor SayoDeviceService {
         return String(decoding: units, as: UTF16.self)
     }
 
+    private func accepted(_ packet: SayoPacket) throws -> SayoPacket {
+        let response = try transact(packet)
+        guard response.command == 0 else {
+            throw SayoProtocolError.deviceRejected(command: packet.command, code: response.command)
+        }
+        return response
+    }
+
     private func transact(_ packet: SayoPacket, boundTo identity: DeviceIdentity? = nil) throws -> SayoPacket {
         try transport.transact(packet, boundTo: requireSelectedDevice(identity))
     }
@@ -583,8 +564,6 @@ public actor SayoDeviceService {
         }
         return target
     }
-
-
 }
 
 private extension Optional {

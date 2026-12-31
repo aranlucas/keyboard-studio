@@ -51,25 +51,21 @@ final class HyperdeckHotKeyController {
             throw RegistrationError.installHandler(handlerStatus)
         }
 
-        do {
-            try register(
-                keyCode: UInt32(kVK_F13),
-                id: Self.openCodexID,
-                label: "F13",
-                reference: &openCodexHotKey
-            )
-            try register(
-                keyCode: UInt32(kVK_F16),
-                id: Self.acknowledgeID,
-                label: "F16",
-                reference: &acknowledgeHotKey
-            )
-        } catch {
-            tearDown()
-            throw error
-        }
+        try register(
+            keyCode: UInt32(kVK_F13),
+            id: Self.openCodexID,
+            label: "F13",
+            reference: &openCodexHotKey
+        )
+        try register(
+            keyCode: UInt32(kVK_F16),
+            id: Self.acknowledgeID,
+            label: "F16",
+            reference: &acknowledgeHotKey
+        )
     }
 
+    /// Also runs when `init` throws, so a partial registration is undone here.
     deinit {
         if let openCodexHotKey {
             UnregisterEventHotKey(openCodexHotKey)
@@ -114,21 +110,6 @@ final class HyperdeckHotKeyController {
             phase: phase,
             timestamp: ProcessInfo.processInfo.systemUptime
         ))
-    }
-
-    private func tearDown() {
-        if let openCodexHotKey {
-            UnregisterEventHotKey(openCodexHotKey)
-            self.openCodexHotKey = nil
-        }
-        if let acknowledgeHotKey {
-            UnregisterEventHotKey(acknowledgeHotKey)
-            self.acknowledgeHotKey = nil
-        }
-        if let eventHandler {
-            RemoveEventHandler(eventHandler)
-            self.eventHandler = nil
-        }
     }
 
     private static let eventHandlerCallback: EventHandlerUPP = { _, event, userData in

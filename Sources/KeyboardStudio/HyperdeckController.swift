@@ -248,12 +248,6 @@ final class HyperdeckController: ObservableObject {
         replaceConfiguration(updated)
     }
 
-    func resetDefaults() {
-        replaceConfiguration(.defaults)
-        resetFocus()
-        statusMessage = "Hyperdeck defaults restored."
-    }
-
     func testGesture(_ gesture: HyperdeckGesture) {
         process([gesture])
     }
@@ -299,22 +293,19 @@ final class HyperdeckController: ObservableObject {
     }
 
     func selectPreviousClipboardItem() {
-        guard !clipboardItems.isEmpty else {
-            statusMessage = "Clipboard Deck has no captured text yet."
-            return
-        }
-        let currentIndex = selectedClipboardItemIndex ?? 0
-        let selectedIndex = (currentIndex - 1 + clipboardItems.count) % clipboardItems.count
-        selectedClipboardItemID = clipboardItems[selectedIndex].id
-        statusMessage = "Selected clipboard item \(selectedIndex + 1) of \(clipboardItems.count)."
+        selectClipboardItem(at: (selectedClipboardItemIndex ?? 0) - 1)
     }
 
     func selectNextClipboardItem() {
+        selectClipboardItem(at: (selectedClipboardItemIndex ?? -1) + 1)
+    }
+
+    private func selectClipboardItem(at index: Int) {
         guard !clipboardItems.isEmpty else {
             statusMessage = "Clipboard Deck has no captured text yet."
             return
         }
-        let selectedIndex = ((selectedClipboardItemIndex ?? -1) + 1) % clipboardItems.count
+        let selectedIndex = (index + clipboardItems.count) % clipboardItems.count
         selectedClipboardItemID = clipboardItems[selectedIndex].id
         statusMessage = "Selected clipboard item \(selectedIndex + 1) of \(clipboardItems.count)."
     }
@@ -324,12 +315,16 @@ final class HyperdeckController: ObservableObject {
             statusMessage = "Select a clipboard item first."
             return
         }
-        let pasteboard = NSPasteboard.general
-        pasteboard.clearContents()
-        pasteboard.setString(clipboardItems[selectedClipboardItemIndex].text, forType: .string)
-        lastPasteboardChangeCount = pasteboard.changeCount
+        copyToPasteboard(clipboardItems[selectedClipboardItemIndex].text)
         statusMessage = "Selected item copied. Paste it normally with Command–V."
         record("Clipboard selection copied", detail: "No synthetic paste event was sent.")
+    }
+
+    private func copyToPasteboard(_ text: String) {
+        let pasteboard = NSPasteboard.general
+        pasteboard.clearContents()
+        pasteboard.setString(text, forType: .string)
+        lastPasteboardChangeCount = pasteboard.changeCount
     }
 
     func transformSelectedClipboardItem(_ transform: HyperdeckClipboardTransform) {
@@ -480,10 +475,7 @@ final class HyperdeckController: ObservableObject {
             try await Task.sleep(for: .seconds(min(max(step.duration, 0), 300)))
 
         case .copyText:
-            let pasteboard = NSPasteboard.general
-            pasteboard.clearContents()
-            pasteboard.setString(step.value, forType: .string)
-            lastPasteboardChangeCount = pasteboard.changeCount
+            copyToPasteboard(step.value)
 
         case .showNotification:
             await onNotification?(step.value.isEmpty ? "Keyboard Studio" : step.value, step.detail)

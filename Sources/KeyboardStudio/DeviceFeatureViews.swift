@@ -271,6 +271,8 @@ struct MacrosStudioView: View {
 
 struct ScriptsStudioView: View {
     @ObservedObject var model: AppModel
+    /// What is typed, which is not always complete bytes.
+    @State private var bytecode = ""
 
     var body: some View {
         ScrollView {
@@ -320,11 +322,16 @@ struct ScriptsStudioView: View {
 
                 GroupBox("Bytecode image") {
                     VStack(alignment: .leading, spacing: 10) {
-                        TextEditor(text: scriptHexBinding)
+                        TextEditor(text: bytecodeBinding)
                             .font(.body.monospaced())
                             .frame(minHeight: 170)
                             .padding(6)
                             .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 8))
+                        if Self.bytes(in: bytecode) == nil {
+                            Label("Enter two-digit hex bytes separated by spaces before saving.", systemImage: "exclamationmark.triangle.fill")
+                                .font(.caption)
+                                .foregroundStyle(.orange)
+                        }
                         Text("Hex bytes are the firmware's native VM format. Template output always releases keys and terminates cleanly.")
                             .font(.caption)
                             .foregroundStyle(.secondary)
@@ -338,22 +345,32 @@ struct ScriptsStudioView: View {
             .frame(maxWidth: 1000, alignment: .leading)
         }
         .navigationTitle("Scripts")
+        .onChange(of: model.scriptImage, initial: true) { _, image in
+            // Rewriting the text for the user's own edit would undo it.
+            guard Self.bytes(in: bytecode) != image else { return }
+            bytecode = image.map { String(format: "%02X", $0) }.joined(separator: " ")
+        }
         .toolbar {
             Button("Save Scripts") { Task { await model.saveScripts() } }
                 .buttonStyle(.borderedProminent)
-                .disabled(model.scriptSlots.isEmpty || !model.canUseDevice)
+                .disabled(model.scriptSlots.isEmpty || !model.canUseDevice || Self.bytes(in: bytecode) == nil)
         }
     }
 
-    private var scriptHexBinding: Binding<String> {
+    private var bytecodeBinding: Binding<String> {
         Binding(
-            get: { model.scriptImage.map { String(format: "%02X", $0) }.joined(separator: " ") },
-            set: { value in
-                let tokens = value.split(whereSeparator: { $0.isWhitespace || $0 == "," })
-                let decoded = tokens.compactMap { UInt8($0.replacingOccurrences(of: "0x", with: ""), radix: 16) }
-                if decoded.count == tokens.count { model.scriptImage = decoded }
+            get: { bytecode },
+            set: { text in
+                bytecode = text
+                if let bytes = Self.bytes(in: text) { model.scriptImage = bytes }
             }
         )
+    }
+
+    private static func bytes(in text: String) -> [UInt8]? {
+        let tokens = text.split(whereSeparator: { $0.isWhitespace || $0 == "," })
+        let decoded = tokens.compactMap { UInt8($0.replacingOccurrences(of: "0x", with: ""), radix: 16) }
+        return decoded.count == tokens.count ? decoded : nil
     }
 }
 

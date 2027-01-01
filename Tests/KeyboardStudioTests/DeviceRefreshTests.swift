@@ -286,6 +286,22 @@ extension DeviceRefreshTests {
         }
     }
 
+    // The pad stays powered when the app quits, so the next launch reads what is left on it.
+    @Test @MainActor
+    func quittingReturnsTheNormalLighting() async {
+        let transport = SwappableHID()
+        let model = AppModel(deviceService: SayoDeviceService(transport: transport), startsAutomatically: false)
+        await model.refreshDevice()
+        let normal = model.lightingConfigurations
+        await model.previewCodexDeckLight()
+        #expect(transport.lights.withLock { $0[1]?.red } != 0)
+        model.restoreLightingBeforeQuit()
+
+        let relaunched = AppModel(deviceService: SayoDeviceService(transport: transport), startsAutomatically: false)
+        await relaunched.refreshDevice()
+        #expect(relaunched.lightingConfigurations == normal)
+    }
+
     @Test(arguments: [true, false]) @MainActor
     func swapRequiresRefreshBeforeSaving(observeDisconnect: Bool) async throws {
         let transport = SwappableHID()

@@ -142,7 +142,7 @@ public struct HyperdeckGestureRecognizer: Sendable {
                 chordStartedAt = min(event.timestamp, otherDown)
                 chordWasEmitted = false
                 chordHoldEligible = true
-                pendingTap = nil
+                gestures += takePendingTap()
             }
 
         case .up:
@@ -189,6 +189,11 @@ public struct HyperdeckGestureRecognizer: Sendable {
     public mutating func flush(at timestamp: TimeInterval) -> [HyperdeckGesture] {
         var gestures: [HyperdeckGesture] = []
 
+        // A key that is still down cannot be released inside the window any more.
+        if let pendingTap, timestamp - pendingTap.releasedAt >= timing.sequenceWindow {
+            gestures += takePendingTap()
+        }
+
         if let chordStartedAt,
            chordHoldEligible, !chordWasEmitted,
            timestamp - chordStartedAt >= timing.bothHoldThreshold
@@ -199,19 +204,19 @@ public struct HyperdeckGestureRecognizer: Sendable {
             for (key, pressedAt) in downSince
                 where !emittedHolds.contains(key) && timestamp - pressedAt >= timing.holdThreshold
             {
+                // The earlier tap did not become part of this press.
+                gestures += takePendingTap()
                 gestures.append(key == .left ? .leftHold : .rightHold)
                 emittedHolds.insert(key)
             }
         }
-
-        if downSince.isEmpty,
-           let pendingTap,
-           timestamp - pendingTap.releasedAt >= timing.sequenceWindow
-        {
-            gestures.append(pendingTap.key == .left ? .leftTap : .rightTap)
-            self.pendingTap = nil
-        }
         return gestures
+    }
+
+    private mutating func takePendingTap() -> [HyperdeckGesture] {
+        guard let tap = pendingTap else { return [] }
+        pendingTap = nil
+        return [tap.key == .left ? .leftTap : .rightTap]
     }
 
     /// The next monotonic timestamp at which `flush(at:)` can emit a gesture.
@@ -227,7 +232,7 @@ public struct HyperdeckGestureRecognizer: Sendable {
             })
         }
 
-        if downSince.isEmpty, let pendingTap {
+        if let pendingTap {
             deadlines.append(pendingTap.releasedAt + timing.sequenceWindow)
         }
         return deadlines.min()

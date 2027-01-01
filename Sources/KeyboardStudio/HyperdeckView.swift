@@ -660,9 +660,9 @@ extension Color {
     var hyperdeckRGB: HyperdeckRGBColor? {
         guard let color = NSColor(self).usingColorSpace(.deviceRGB) else { return nil }
         return HyperdeckRGBColor(
-            red: UInt8(clamping: Int(color.redComponent * 255)),
-            green: UInt8(clamping: Int(color.greenComponent * 255)),
-            blue: UInt8(clamping: Int(color.blueComponent * 255))
+            red: UInt8(clamping: Int((color.redComponent * 255).rounded())),
+            green: UInt8(clamping: Int((color.greenComponent * 255).rounded())),
+            blue: UInt8(clamping: Int((color.blueComponent * 255).rounded()))
         )
     }
 }

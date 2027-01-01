@@ -366,7 +366,7 @@ private struct DeckKeyCard: View {
     }
 }
 
-private struct KeyboardEditorView: View {
+struct KeyboardEditorView: View {
     @ObservedObject var model: AppModel
 
     var body: some View {
@@ -563,9 +563,9 @@ private struct ButtonMappingCard: View {
                     Stepper("Target layer · \(Int(layerBinding.wrappedValue.modifier) + 1)", value: layerBinding.modifier, in: 0 ... UInt8(max(0, model.availableLayerCount - 1)))
                 } else if layerBinding.wrappedValue.mode == 2 {
                     Stepper("Mouse buttons mask · \(layerBinding.wrappedValue.modifier)", value: layerBinding.modifier, in: 0 ... 7)
-                    Stepper("Horizontal · \(Int(Int8(bitPattern: layerBinding.wrappedValue.keyCodes[0])))", value: keyBinding(at: 0), in: 0 ... 255)
-                    Stepper("Vertical · \(Int(Int8(bitPattern: layerBinding.wrappedValue.keyCodes[1])))", value: keyBinding(at: 1), in: 0 ... 255)
-                    Stepper("Scroll · \(Int(Int8(bitPattern: layerBinding.wrappedValue.keyCodes[2])))", value: keyBinding(at: 2), in: 0 ... 255)
+                    Stepper("Horizontal · \(movementBinding(at: 0).wrappedValue)", value: movementBinding(at: 0), in: -128 ... 127)
+                    Stepper("Vertical · \(movementBinding(at: 1).wrappedValue)", value: movementBinding(at: 1), in: -128 ... 127)
+                    Stepper("Scroll · \(movementBinding(at: 2).wrappedValue)", value: movementBinding(at: 2), in: -128 ... 127)
                 }
 
                 DisclosureGroup("Parameters & raw values") {
@@ -613,16 +613,7 @@ private struct ButtonMappingCard: View {
     private func modifierBinding(_ modifier: HIDModifier) -> Binding<Bool> {
         Binding(
             get: { layerBinding.wrappedValue.modifier & modifier.rawValue != 0 },
-            set: { isEnabled in
-                var value = layerBinding.wrappedValue
-                if isEnabled {
-                    value.modifier |= modifier.rawValue
-                } else {
-                    value.modifier &= ~modifier.rawValue
-                }
-                value.mode = 0
-                layerBinding.wrappedValue = value
-            }
+            set: { model.setModifier(modifier, isOn: $0, for: buttonIndex) }
         )
     }
 
@@ -634,6 +625,15 @@ private struct ButtonMappingCard: View {
                 value.keyCodes[index] = code
                 layerBinding.wrappedValue = value
             }
+        )
+    }
+
+    /// Mouse movement is a signed byte.
+    private func movementBinding(at index: Int) -> Binding<Int8> {
+        let byte = keyBinding(at: index)
+        return Binding(
+            get: { Int8(bitPattern: byte.wrappedValue) },
+            set: { byte.wrappedValue = UInt8(bitPattern: $0) }
         )
     }
 

@@ -294,6 +294,39 @@ struct HyperdeckGestureRecognizerTests {
         #expect(outside.handle(event(.left, .up, at: 1.35)).isEmpty)
         #expect(outside.handle(event(.right, .up, at: 1.4)) == [.leftThenRight])
     }
+
+    // The second press is too slow to join the first tap, so both must count.
+    @Test(arguments: [HyperdeckKey.left, .right])
+    func slowSecondTapKeepsTheFirst(second: HyperdeckKey) {
+        var recognizer = HyperdeckGestureRecognizer(timing: timing)
+        var gestures = recognizer.handle(event(.left, .down, at: 0))
+        gestures += recognizer.handle(event(.left, .up, at: 0.1))
+        gestures += recognizer.handle(event(second, .down, at: 0.4))
+        gestures += recognizer.handle(event(second, .up, at: 0.7))
+        gestures += recognizer.flush(at: 1.2)
+        #expect(gestures == [.leftTap, second == .left ? .leftTap : .rightTap])
+    }
+
+    @Test
+    func tapBeforeAHoldOrChordComesFirst() {
+        // The hold is due before the sequence window ends.
+        var hold = HyperdeckGestureRecognizer(timing: .init(chordWindow: 0.05, sequenceWindow: 0.8, holdThreshold: 0.3))
+        _ = hold.handle(event(.left, .down, at: 0))
+        _ = hold.handle(event(.left, .up, at: 0.1))
+        #expect(hold.handle(event(.right, .down, at: 0.2)).isEmpty)
+        #expect(hold.flush(at: 0.5) == [.leftTap, .rightHold])
+        #expect(hold.handle(event(.right, .up, at: 1)).isEmpty)
+        #expect(hold.nextDeadline == nil)
+
+        var chord = HyperdeckGestureRecognizer(timing: timing)
+        var gestures = chord.handle(event(.left, .down, at: 0))
+        gestures += chord.handle(event(.left, .up, at: 0.1))
+        gestures += chord.handle(event(.left, .down, at: 0.3))
+        gestures += chord.handle(event(.right, .down, at: 0.35))
+        gestures += chord.handle(event(.left, .up, at: 0.4))
+        gestures += chord.handle(event(.right, .up, at: 0.45))
+        #expect(gestures == [.leftTap, .bothTap])
+    }
 }
 
 struct SayoTextRecordTests {

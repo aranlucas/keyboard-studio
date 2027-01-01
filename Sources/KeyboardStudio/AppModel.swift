@@ -193,6 +193,11 @@ final class AppModel: ObservableObject {
     func start() async {
         guard !hasStarted else { return }
         hasStarted = true
+        NotificationCenter.default.addObserver(
+            forName: NSApplication.willTerminateNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.restoreLightingBeforeQuit() }
+        }
         hyperdeck.start()
 
         async let deviceLoad: Void = refreshDevice()
@@ -209,6 +214,19 @@ final class AppModel: ObservableObject {
                 await self.refreshActivities(notifyNew: true, showsLoading: false)
             }
         }
+    }
+
+    /// The pad keeps the lamp colors after the app is gone, and the next launch
+    /// would read them as the keyboard's own lighting.
+    func restoreLightingBeforeQuit() {
+        guard supportsRGBLighting, let snapshot = deviceSnapshot else { return }
+        // The app ends when this returns, so wait, but not for a keyboard that stopped answering.
+        let restored = DispatchSemaphore(value: 0)
+        Task.detached(priority: .userInitiated) { [deviceService] in
+            try? await deviceService.setStatusFrame([], expectedDevice: snapshot)
+            restored.signal()
+        }
+        _ = restored.wait(timeout: .now() + 3)
     }
 
     func refreshDevice() async {
@@ -843,6 +861,16 @@ final class AppModel: ObservableObject {
               editableButtons[buttonIndex].layers.indices.contains(selectedLayer)
         else { return }
         editableButtons[buttonIndex].layers[selectedLayer] = layer
+    }
+
+    func setModifier(_ modifier: HIDModifier, isOn: Bool, for buttonIndex: Int) {
+        var value = layer(for: buttonIndex)
+        if isOn {
+            value.modifier |= modifier.rawValue
+        } else {
+            value.modifier &= ~modifier.rawValue
+        }
+        setLayer(value, for: buttonIndex)
     }
 
     func applyCopyPasteProfile() {
